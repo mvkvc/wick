@@ -1,0 +1,42 @@
+/*
+ * Wick — panel indicator styling.
+ * Bars are tiny vertical tracks in the top panel; the dropdown uses the
+ * default PopupMenu theme, with a couple of helper classes for headings/errors.
+ */
+
+/* Panel container: a horizontal row of vertical bars, centered in the button. */
+.wick-panel-box {
+    spacing: 4px;
+    margin: 0 6px;
+}
+
+/* Placeholder symbol shown when no providers are configured yet. */
+.wick-empty {
+    color: rgba(255, 255, 255, 0.4);
+}
+
+/* The empty track behind each bar's fill. */
+.wick-track {
+    background-color: rgba(255, 255, 255, 0.15);
+    border-radius: 3px;
+}
+
+/* A provider is unavailable until at least one quota period resets. */
+.wick-track.wick-blocked {
+    background-color: #888888;
+}
+
+/* The colored fill inside a bar (color set inline per provider). */
+.wick-fill {
+    border-radius: 3px;
+}
+
+/* Dropdown helpers. */
+.wick-heading {
+    font-weight: 700;
+}
+
+.wick-dim {
+    color: rgba(255, 255, 255, 0.5);
+    font-style: italic;
+}

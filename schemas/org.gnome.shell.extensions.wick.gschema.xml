@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="wick">
+  <schema id="org.gnome.shell.extensions.wick"
+          path="/org/gnome/shell/extensions/wick/">
+
+    <!-- Whether the indicator is shown in the panel -->
+    <key name="show-indicator" type="b">
+      <default>true</default>
+      <summary>Show the indicator</summary>
+      <description>Display the usage bars in the top panel.</description>
+    </key>
+
+    <!-- Ordered list of provider ids, top-to-bottom as shown in the panel -->
+    <key name="provider-order" type="as">
+      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go']</default>
+      <summary>Provider order</summary>
+      <description>Order of providers in the bar (top to bottom). Drag to reorder in Preferences.</description>
+    </key>
+
+    <!-- Which providers are enabled -->
+    <key name="enabled-providers" type="as">
+      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go']</default>
+      <summary>Enabled providers</summary>
+      <description>Which providers are active and fetched on each refresh.</description>
+    </key>
+
+    <!-- Z.ai host (api.z.ai international, open.bigmodel.cn mainland) -->
+    <key name="zai-host" type="s">
+      <choices>
+        <choice value="https://api.z.ai"/>
+        <choice value="https://open.bigmodel.cn"/>
+      </choices>
+      <default>'https://api.z.ai'</default>
+      <summary>Z.ai host</summary>
+      <description>Quota host for Z.ai / Zhipu.</description>
+    </key>
+
+    <!-- Workspace containing the user's OpenCode Go subscription -->
+    <key name="opencode-workspace-id" type="s">
+      <default>''</default>
+      <summary>OpenCode workspace ID</summary>
+      <description>Workspace ID from the OpenCode Go dashboard URL.</description>
+    </key>
+
+    <!-- Refresh interval -->
+    <key name="refresh-interval-seconds" type="i">
+      <range min="60" max="3600"/>
+      <default>300</default>
+      <summary>Refresh interval</summary>
+      <description>Seconds between automatic refreshes.</description>
+    </key>
+
+    <!-- Bumped by prefs whenever a credential is saved/cleared, so the
+         extension can trigger an immediate refresh instead of waiting for
+         the next poll. -->
+    <key name="credentials-version" type="i">
+      <default>0</default>
+      <summary>Credentials version</summary>
+      <description>Incremented on every credential change to trigger a refresh.</description>
+    </key>
+
+  </schema>
+</schemalist>
