@@ -1,86 +1,62 @@
-// OpenCode Go usage scraped from the workspace dashboard. OpenCode does not
-// expose a usage API yet; the page's SolidJS hydration data contains the same
-// rolling, weekly, and monthly windows shown in the browser.
-import {getText} from '../http.js';
+// OpenCode Go usage via the zen gateway's usage endpoint (undocumented,
+// first-party). Auth is the opencode-go API key — the same `sk-...` key the
+// opencode CLI stores in ~/.local/share/opencode/auth.json and the console
+// shows on the workspace Keys page.
+//
+// Real response shape (verified 2026-09-20):
+//   { usage: {
+//       rolling: { status: 'ok',           percent: 0,   resetsAt: '2026-09-20T17:43:16.861Z' },
+//       weekly:  { status: 'ok',           percent: 0,   resetsAt: '2026-09-21T00:00:00.000Z' },
+//       monthly: { status: 'rate-limited', percent: 100, resetsAt: '2026-09-23T20:16:15.000Z' } } }
+//
+// Until Sep 2026 Wick scraped the SolidJS hydration payload of the workspace
+// dashboard with the browser `auth` cookie; the site redesign moved login to
+// auth.opencode.ai (invalidating pasted cookies) and changed the hydration
+// serialization, so this endpoint replaced the scrape.
+import {getJson} from '../http.js';
 import {usage, errorUsage, window as makeWindow} from '../model.js';
 import {register} from './base.js';
 
-const HOST = 'https://opencode.ai';
+const URL_ = 'https://opencode.ai/zen/go/v1/usage';
 
-function resetAt(resetInSec) {
-    return new Date(Date.now() + resetInSec * 1000).toISOString();
-}
-
-function normalizeWorkspaceId(value) {
-    const raw = String(value ?? '').trim();
-    const fromUrl = /\/workspace\/([^/?#]+)/.exec(raw)?.[1];
-    const id = fromUrl ? decodeURIComponent(fromUrl) : raw;
-    if (!/^wrk_[A-Za-z0-9]+$/.test(id))
-        throw new Error('Invalid OpenCode workspace ID: copy the wrk_... value from the Go dashboard URL.');
-    return id;
-}
-
-function normalizeCookie(value) {
-    let cookie = String(value ?? '').trim();
-    if (!cookie)
-        throw new Error('No OpenCode auth cookie: paste the auth cookie value in Preferences.');
-    if (cookie.toLowerCase().startsWith('cookie:'))
-        cookie = cookie.slice('cookie:'.length).trim();
-    if (!/(^|;\s*)auth=/.test(cookie))
-        cookie = `auth=${cookie}`;
-    return cookie;
-}
-
-function parseWindow(html, name) {
-    const body = new RegExp(`${name}:\\$R\\[\\d+\\]=\\{([^}]*)\\}`).exec(html)?.[1];
-    if (!body)
-        return null;
-
-    const percent = Number(/usagePercent:([\d.]+)/.exec(body)?.[1]);
-    const resetInSec = Number(/resetInSec:(\d+)/.exec(body)?.[1]);
-    if (!Number.isFinite(percent) || !Number.isFinite(resetInSec))
-        return null;
-    return {percent, resetInSec};
-}
-
-function parseDashboard(html) {
-    const windows = {
-        rolling: parseWindow(html, 'rollingUsage'),
-        weekly: parseWindow(html, 'weeklyUsage'),
-        monthly: parseWindow(html, 'monthlyUsage'),
-    };
-    const missing = Object.entries(windows)
-        .filter(([, value]) => !value)
-        .map(([name]) => `${name}Usage`);
-    if (missing.length > 0) {
+function normalizeKey(value) {
+    let key = String(value ?? '').trim();
+    if (!key)
+        throw new Error('No OpenCode API key: paste your opencode-go key (sk-...) in Preferences.');
+    if (key.toLowerCase().startsWith('bearer '))
+        key = key.slice('bearer '.length).trim();
+    if (key.startsWith('Fe26.2**') || /^auth=/i.test(key))
         throw new Error(
-            `Could not read ${missing.join(', ')} from the OpenCode dashboard; ` +
-            'the auth cookie may have expired or the dashboard format changed.');
-    }
-    return windows;
+            'That looks like the old dashboard cookie, which stopped working when OpenCode ' +
+            'moved login to auth.opencode.ai. Paste the opencode-go API key (sk-...) instead — ' +
+            'run `opencode auth login`, or copy it from the console workspace Keys page.');
+    return key;
+}
+
+function toWindow(w, cap, label) {
+    if (!w)
+        return null;
+    return makeWindow(null, cap, w.percent ?? null, w.resetsAt ?? null, label, 'usd');
 }
 
 async function fetch(ctx) {
-    const workspaceId = normalizeWorkspaceId(ctx.settings.opencodeWorkspaceId);
-    const cookie = normalizeCookie(ctx.secrets['opencode-go']);
-    const html = await getText(
-        `${HOST}/workspace/${encodeURIComponent(workspaceId)}/go`,
-        {Accept: 'text/html'},
-        cookie);
-    const windows = parseDashboard(html);
+    const key = normalizeKey(ctx.secrets['opencode-go']);
+    const resp = await getJson(URL_, {Authorization: `Bearer ${key}`});
+
+    const windows = resp?.usage;
+    if (!windows?.rolling || !windows?.weekly || !windows?.monthly)
+        throw new Error(
+            `Unexpected OpenCode usage response (keys: ${Object.keys(resp ?? {}).join(',')})`);
 
     return usage({
         id: 'opencode-go',
         name: 'OpenCode Go',
         color: '#7c3aed',
-        source: 'scraped',
+        source: 'api',
         plan: 'Go',
-        current: makeWindow(null, 12, windows.rolling.percent,
-            resetAt(windows.rolling.resetInSec), '5-hour window', 'usd'),
-        weekly: makeWindow(null, 30, windows.weekly.percent,
-            resetAt(windows.weekly.resetInSec), 'Weekly', 'usd'),
-        monthly: makeWindow(null, 60, windows.monthly.percent,
-            resetAt(windows.monthly.resetInSec), 'Monthly', 'usd'),
+        current: toWindow(windows.rolling, 12, '5-hour window'),
+        weekly: toWindow(windows.weekly, 30, 'Weekly'),
+        monthly: toWindow(windows.monthly, 60, 'Monthly'),
     });
 }
 
@@ -89,7 +65,7 @@ export function safeFetch(ctx) {
         id: 'opencode-go',
         name: 'OpenCode Go',
         color: '#7c3aed',
-        source: 'scraped',
+        source: 'api',
         message: String(e.message ?? e),
     }));
 }
@@ -98,6 +74,6 @@ register({
     id: 'opencode-go',
     name: 'OpenCode Go',
     color: '#7c3aed',
-    source: 'scraped',
+    source: 'api',
     fetch: safeFetch,
 });

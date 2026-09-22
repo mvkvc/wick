@@ -12,14 +12,14 @@
 
     <!-- Ordered list of provider ids, top-to-bottom as shown in the panel -->
     <key name="provider-order" type="as">
-      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go']</default>
+      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo']</default>
       <summary>Provider order</summary>
       <description>Order of providers in the bar (top to bottom). Drag to reorder in Preferences.</description>
     </key>
 
     <!-- Which providers are enabled -->
     <key name="enabled-providers" type="as">
-      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go']</default>
+      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo']</default>
       <summary>Enabled providers</summary>
       <description>Which providers are active and fetched on each refresh.</description>
     </key>
@@ -33,13 +33,6 @@
       <default>'https://api.z.ai'</default>
       <summary>Z.ai host</summary>
       <description>Quota host for Z.ai / Zhipu.</description>
-    </key>
-
-    <!-- Workspace containing the user's OpenCode Go subscription -->
-    <key name="opencode-workspace-id" type="s">
-      <default>''</default>
-      <summary>OpenCode workspace ID</summary>
-      <description>Workspace ID from the OpenCode Go dashboard URL.</description>
     </key>
 
     <!-- Refresh interval -->

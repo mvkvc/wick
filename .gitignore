@@ -1,2 +1,3 @@
 schemas/*.compiled
 *.zip
+.zcode/

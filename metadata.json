@@ -1,7 +1,7 @@
 {
     "uuid": "wick@cloudloom.ai",
     "name": "Wick",
-    "description": "Tracks coding-agent subscription token usage in the top panel.\nShows 5-hour / weekly / monthly usage bars for OpenAI Codex, SuperGrok, Z.ai, Ollama Cloud, OpenCode Go and Cursor.",
+    "description": "Tracks coding-agent subscription token usage in the top panel.\nShows 5-hour / weekly / monthly usage bars for OpenAI Codex, SuperGrok, Z.ai, Ollama Cloud, OpenCode Go, Cursor and Meta Muse.",
     "shell-version": ["45", "46", "47", "48"],
     "url": "https://github.com/mvkvc/wick",
     "settings-schema": "org.gnome.shell.extensions.wick",

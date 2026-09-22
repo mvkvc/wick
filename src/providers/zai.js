@@ -6,8 +6,13 @@
 //       { type: 'TOKENS_LIMIT', unit: 3, number: 5, percentage, nextResetTime },  // 5h window
 //       { type: 'TOKENS_LIMIT', unit: 6, number: 1, percentage, nextResetTime },  // weekly window
 //       { type: 'TIME_LIMIT',  unit: 5, number: 1, usage, currentValue, remaining,
-//         percentage, nextResetTime, usageDetails }                                // monthly
+//         percentage, nextResetTime, usageDetails }                               // MCP calls
 //   ], level: 'pro' }, success: true }
+//
+// The GLM Coding Plan has exactly two quotas — the 5-hour and the weekly token
+// window (docs.z.ai/devpack/faq). The TIME_LIMIT entry is a separate monthly
+// allowance for the MCP tools (usageDetails: search-prime, web-reader, zread)
+// and is not a plan window, so it is not reported.
 import {getJson} from '../http.js';
 import {usage, errorUsage, window as makeWindow} from '../model.js';
 import {register} from './base.js';
@@ -50,12 +55,11 @@ async function fetch(ctx) {
 
     const plan = resp?.data?.level ?? resp?.level ?? null;
 
-    // TOKENS_LIMIT entries: the soonest-resetting one is the 5-hour window, the
-    // next is the weekly window. TIME_LIMIT is the monthly window.
+    // TOKENS_LIMIT entries are the plan's only quotas: the soonest-resetting
+    // one is the 5-hour window, the next is the weekly window.
     const tokenWindows = limits
         .filter(l => l.type === 'TOKENS_LIMIT')
         .sort((a, b) => (a.nextResetTime ?? 0) - (b.nextResetTime ?? 0));
-    const timeWindow = limits.find(l => l.type === 'TIME_LIMIT');
 
     const fiveHour = tokenWindows[0];
     const weekly = tokenWindows[1];
@@ -71,14 +75,6 @@ async function fetch(ctx) {
             : null,
         weekly: weekly
             ? makeWindow(null, null, weekly.percentage ?? null, msToIso(weekly.nextResetTime), 'Weekly')
-            : null,
-        monthly: timeWindow
-            ? makeWindow(
-                timeWindow.currentValue ?? null,
-                timeWindow.usage ?? null,
-                timeWindow.percentage ?? null,
-                msToIso(timeWindow.nextResetTime),
-                'Monthly')
             : null,
     });
 }

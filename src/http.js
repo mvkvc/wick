@@ -50,6 +50,13 @@ export function getJson(url, headers = {}, cookie = null) {
     return getText(url, headers, cookie).then(JSON.parse);
 }
 
+// Raw-text GET returning {status, text} — for endpoints where the status
+// itself carries meaning (auth failures, redirects into a login flow).
+// Callers interpret the status.
+export function getRaw(url, headers = {}, cookie = null) {
+    return request({method: 'GET', url, headers, cookie});
+}
+
 export function postJson(url, body, headers = {}) {
     return request({method: 'POST', url, headers, body}).then(r => {
         // OAuth token endpoints may return 200; accept 2xx for safety.
@@ -57,6 +64,12 @@ export function postJson(url, body, headers = {}) {
             throw new Error(`HTTP ${r.status} for ${url}`);
         return JSON.parse(r.text);
     });
+}
+
+// Raw-text POST returning {status, text} — for endpoints whose response is
+// not a single JSON document (e.g. SSE streams). Callers interpret the status.
+export function postText(url, body, headers = {}) {
+    return request({method: 'POST', url, headers, body});
 }
 
 // Form-encoded POST — used by OAuth token endpoints (e.g. auth.x.ai) that

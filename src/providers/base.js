@@ -40,7 +40,7 @@ export function meta(id) {
 // Canonical provider ids — known to both the extension (for fetch dispatch
 // via the registry) and prefs (for the ordering UI) without importing the
 // provider modules, which would pull libsoup into the prefs process.
-export const KNOWN_IDS = ['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go'];
+export const KNOWN_IDS = ['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo'];
 
 export function resolveOrder(settingValue) {
     const known = new Set(KNOWN_IDS);

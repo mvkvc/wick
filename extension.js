@@ -13,6 +13,8 @@ import './src/providers/cursor.js';
 import './src/providers/zai.js';
 import './src/providers/ollama.js';
 import './src/providers/opencode-go.js';
+import './src/providers/meta-muse.js';
+import './src/providers/xiaomi-mimo.js';
 import * as secrets from './src/secrets.js';
 
 export default class WickExtension extends Extension {
@@ -93,10 +95,11 @@ export default class WickExtension extends Extension {
                 'opencode-go': secrets.lookup('opencode-go'),
                 supergrok: secrets.lookup('supergrok'),
                 cursor: secrets.lookup('cursor'),
+                'meta-muse': secrets.lookup('meta-muse'),
+                'xiaomi-mimo': secrets.lookup('xiaomi-mimo'),
             },
             settings: {
                 zaiHost: this._settings.get_string('zai-host'),
-                opencodeWorkspaceId: this._settings.get_string('opencode-workspace-id'),
             },
         };
     }

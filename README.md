@@ -2,9 +2,9 @@
 
 A GNOME Shell extension that shows your **coding-agent subscription token usage** as a stack of tiny colored bars in the top panel. Click it for the 5-hour / weekly / monthly breakdown per provider.
 
-Supports **OpenAI Codex**, **SuperGrok**, **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, and **Cursor**. Drag-to-reorder the bars in Preferences; credentials live in the GNOME Keyring.
+Supports **OpenAI Codex**, **SuperGrok**, **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Cursor**, **Meta Muse**, and **Xiaomi MiMo**. Drag-to-reorder the bars in Preferences; credentials live in the GNOME Keyring.
 
-> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the SuperGrok billing endpoint, the OpenCode Go dashboard scrape, and the Cursor usage endpoint use **undocumented** endpoints/pages and may break when those services change. The extension degrades to an error message rather than faking numbers.
+> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the SuperGrok billing endpoint, the OpenCode Go usage endpoint, the Cursor usage endpoint, the Meta Muse usage frame, and the Xiaomi MiMo console usage endpoint use **undocumented** endpoints/pages and may break when those services change. The extension degrades to an error message rather than faking numbers.
 
 ## Install
 
@@ -34,7 +34,7 @@ Open Preferences (`make prefs`) → **Login**.
 Easiest: run `codex login` once, and Wick reuses the CLI's own token at `~/.codex/auth.json`. No paste needed. Alternatively, paste a ChatGPT `accessToken`. Data comes from the internal `chatgpt.com/backend-api/wham/usage` endpoint the Codex CLI itself uses.
 
 ### Z.ai / Zhipu (official API)
-Paste your coding-plan token (the same one your coding client uses). Sent as-is (no `Bearer` prefix). Choose the host: `api.z.ai` (international) or `open.bigmodel.cn` (mainland). Returns real `percentage` values for the 5h and weekly token windows and the monthly quota.
+Paste your coding-plan token (the same one your coding client uses). Sent as-is (no `Bearer` prefix). Choose the host: `api.z.ai` (international) or `open.bigmodel.cn` (mainland). Returns real `percentage` values for the plan's two quotas: the 5-hour window and the weekly window. The endpoint also reports a monthly `TIME_LIMIT` row, but that is the MCP tool-call allowance (search / web-reader / zread), not a plan window, so Wick does not show it.
 
 ### Ollama Cloud (official API)
 Ollama exposes a usage endpoint at `/api/usage`; Wick calls it with an API key:
@@ -43,14 +43,14 @@ Ollama exposes a usage endpoint at `/api/usage`; Wick calls it with an API key:
 
 Usage is reported as a session (5h) window plus weekly usage.
 
-### OpenCode Go (scraped)
-OpenCode's Go plan exposes **no usage API** (it only reports limits via a 429 when you exceed them), so Wick scrapes the dashboard:
-1. Open https://opencode.ai/workspace/`<your-workspace-id>`/go in your browser (log in).
-2. Copy the workspace id from the URL into Preferences.
-3. DevTools → Application → Cookies → `https://opencode.ai` → copy the value of the `auth` cookie.
-4. Paste it into the OpenCode Go row.
+### OpenCode Go (unofficial API)
+Wick calls the zen gateway's usage endpoint (`opencode.ai/zen/go/v1/usage`) with your opencode-go API key:
+1. Run `opencode auth login` — the key lands in `~/.local/share/opencode/auth.json` under `opencode-go` (or copy it from the console workspace **Keys** page).
+2. Paste the `sk-...` key into the OpenCode Go row in Preferences.
 
 Caps shown: 5h = $12, weekly = $30, monthly = $60 (dollar-equivalent usage).
+
+> Before Sep 2026 this provider scraped the workspace dashboard with the browser `auth` cookie; the site redesign moved login to auth.opencode.ai and broke that, so it now uses the endpoint above.
 
 ### Cursor (unofficial)
 Cursor has no public usage API, so Wick calls the same internal endpoint the settings dashboard uses (`cursor.com/api/usage-summary`) with your browser session cookie:
@@ -64,6 +64,22 @@ Usage is the billing-cycle included percent (`individualUsage.plan.totalPercentU
 Easiest: run `grok login` once, and Wick reuses the CLI's own OAuth token at `~/.grok/auth.json`. No paste needed. Alternatively, paste an x.ai access token.
 
 Data comes from the `cli-chat-proxy.grok.com/v1/billing?format=credits` endpoint the grok CLI uses: the shared weekly usage-pool percent shown in grok.com → Settings → Usage, plus its reset time. There is no separate 5-hour or monthly window. Note: x.ai rotates the refresh token on every exchange, so Wick writes the rotated token back to `~/.grok/auth.json` after refreshing (the file's `auth.json.lock`-style race window with the CLI is tiny — Wick only refreshes when the token is expired and the CLI refreshes on its own use).
+
+### Meta Muse (unofficial)
+Easiest: run `muse login` once, and Wick reuses the API key at `~/.config/muse/auth.json`. No paste needed. Alternatively, paste a Meta API key (`LLM|…`). Requires a Muse Code subscription plan on the account.
+
+Meta exposes no usage API — the CLI receives usage **in-band**, as a `response.subscription_usage` frame inside the SSE stream of its own model requests. Wick sends the same minimal request (16 output tokens, the API minimum) to `api.meta.ai/v1/responses` on each refresh and reads the frame: the 5-hour window percent (and its duration) plus the weekly percent, each with a reset time. The probe is token-weighted and negligible (24 tokens per check; verified not to move the window percent). Accounts without a subscription receive no frame — Wick shows an error instead of numbers.
+
+### Xiaomi MiMo Token Plan (unofficial)
+Xiaomi sells the MiMo Token Plan on platform.xiaomimimo.com, but quota is only exposed through the console's own account routes — the plan's API key reaches just the inference gateways (`token-plan-cn/ams/sgp.xiaomimimo.com`), which have no quota surface (tested with a real key: the console still answers 401). So Wick uses a browser session, like Cursor:
+
+1. Log in at https://platform.xiaomimimo.com (the balance or token-plan page works).
+2. DevTools → Network → click any `…/api/v1/…` request → Request Headers → copy the `Cookie:` value.
+3. Paste it into the Xiaomi MiMo row in Preferences. Wick keeps only `api-platform_serviceToken`, `userId`, and the optional `api-platform_ph` / `api-platform_slh` cookies and drops the rest of the header.
+
+The plan is a single metered quota for the plan period — no 5-hour or weekly window exists. Wick reads `tokenPlan/usage` (the `plan_total_token` item, the console's "Current plan usage" row; `percent` is a 0–1 fraction) and shows it as one window, with the plan-period reset and plan name from `tokenPlan/detail`. An account with no plan (pay-as-you-go only) is reported as an error rather than a fake 0%, and an expired plan reports the expiry. The session cookie expires with your browser login — re-paste when the dropdown says the session expired.
+
+All three gateway regions share this one console, so there is no region setting: `cn` / `ams` / `sgp` are inference hosts (where CLIs send model traffic), not separate accounts or storefronts.
 
 ## How it works
 
@@ -83,18 +99,21 @@ src/
   secrets.js     libsecret credential storage (GNOME Keyring)
   auth-codex.js  reads ~/.codex/auth.json + refreshes the OAuth token
   auth-grok.js   reads ~/.grok/auth.json + refreshes (writes the rotated token back)
+  auth-muse.js   reads the Muse Code CLI's key from ~/.config/muse/auth.json
   model.js       normalized usage shape
   providers/
     base.js          registry + order resolution
     openai-codex.js  wham/usage → 5h (primary) + weekly (secondary)
-    zai.js           quota/limit → 5h + weekly (TOKENS_LIMIT) + monthly (TIME_LIMIT)
+    zai.js           quota/limit → 5h + weekly (TOKENS_LIMIT; TIME_LIMIT is MCP calls, ignored)
     ollama.js        official /api/usage → session (5h) + weekly
-    opencode-go.js   cookie-scrape dashboard → 5h + weekly + monthly
+    opencode-go.js   zen /usage JSON → 5h + weekly + monthly (Bearer API key)
     supergrok.js     billing credits JSON → weekly pool percent
     cursor.js        usage-summary JSON → billing-cycle included percent (session cookie)
+    meta-muse.js     minimal /v1/responses request → SSE subscription_usage frame → 5h + weekly
+    xiaomi-mimo.js   console tokenPlan/usage → plan-period percent (browser session cookie)
 ```
 
 ## Known limitations
 
-- The Codex endpoint, the SuperGrok billing endpoint, the OpenCode Go dashboard scrape, and the Cursor usage endpoint are **unofficial**; they can break without notice. Errors surface in the dropdown rather than silently.
+- The Codex endpoint, the SuperGrok billing endpoint, the OpenCode Go usage endpoint, the Cursor usage endpoint, the Meta Muse usage frame, and the Xiaomi MiMo console usage endpoint are **unofficial**; they can break without notice. Errors surface in the dropdown rather than silently.
 - Auto-import of browser cookies is a follow-up; credentials use a one-time manual paste.

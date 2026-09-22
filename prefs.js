@@ -22,7 +22,11 @@ const PROVIDERS = [
     {id: 'ollama', name: 'Ollama Cloud', secret: 'ollama',
      hint: 'Paste your Ollama API key (from ollama.com/settings/keys).'},
     {id: 'opencode-go', name: 'OpenCode Go', secret: 'opencode-go',
-     hint: 'Paste the value of the opencode.ai "auth" cookie. Find the workspace ID in the Go dashboard URL.'},
+     hint: 'Run `opencode auth login` and paste the opencode-go API key (sk-..., also in ~/.local/share/opencode/auth.json), or copy it from the console workspace Keys page.'},
+    {id: 'meta-muse', name: 'Meta Muse', secret: 'meta-muse',
+     hint: 'Run `muse login` once and Wick reuses the key from ~/.config/muse/auth.json — or paste a Meta API key (LLM|…). Requires a Muse Code subscription plan.'},
+    {id: 'xiaomi-mimo', name: 'Xiaomi MiMo', secret: 'xiaomi-mimo',
+     hint: 'Log in at platform.xiaomimimo.com, then DevTools → Network → copy the Cookie header from any /api/v1 request (needs api-platform_serviceToken + userId). One console serves every gateway region (cn / ams / sgp). Re-paste when the session expires.'},
 ];
 
 export default class WickPrefs extends ExtensionPreferences {
@@ -126,15 +130,6 @@ export default class WickPrefs extends ExtensionPreferences {
         const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6, margin_top: 6, margin_bottom: 6, margin_start: 12, margin_end: 12});
         row.add_row(box);
 
-        let workspaceEntry = null;
-        if (p.id === 'opencode-go') {
-            workspaceEntry = new Gtk.Entry({
-                placeholder_text: 'Workspace ID (wrk_...)',
-                text: settings.get_string('opencode-workspace-id'),
-            });
-            box.append(workspaceEntry);
-        }
-
         const entry = new Gtk.PasswordEntry({placeholder_text: 'Paste token / cookie…', show_peek_icon: true});
         const existing = secrets.lookup(p.secret);
         if (existing)
@@ -171,14 +166,6 @@ export default class WickPrefs extends ExtensionPreferences {
                 // store()'s falsy->clear path — use Clear to remove one.
                 entry.tooltip_text = 'Enter a token first, or use Clear to remove an existing one.';
             }
-            // Workspace ID is independent of the token and may be updated alone.
-            if (workspaceEntry) {
-                const ws = workspaceEntry.text.trim();
-                if (settings.get_string('opencode-workspace-id') !== ws) {
-                    settings.set_string('opencode-workspace-id', ws);
-                    changed = true;
-                }
-            }
             // Only signal the extension if something actually changed.
             if (changed)
                 settings.set_int('credentials-version', settings.get_int('credentials-version') + 1);
@@ -187,10 +174,6 @@ export default class WickPrefs extends ExtensionPreferences {
         clearBtn.connect('clicked', () => {
             const ok = secrets.clear(p.secret);
             entry.text = '';
-            if (workspaceEntry) {
-                workspaceEntry.text = '';
-                settings.set_string('opencode-workspace-id', '');
-            }
             entry.secondary_icon_name = ok ? null : 'dialog-warning-symbolic';
             entry.tooltip_text = ok ? null : 'Could not clear credential from GNOME Keyring.';
             if (ok)
