@@ -1,0 +1,31 @@
+uuid := "wick@cloudloom.ai"
+files := "extension.js prefs.js metadata.json stylesheet.css src schemas"
+
+default:
+    @just --list
+
+# Compile the settings schema and build the installable zip.
+zip:
+    glib-compile-schemas schemas/
+    rm -f {{uuid}}.zip
+    zip -r {{uuid}}.zip {{files}}
+
+install: zip
+    gnome-extensions install --force {{uuid}}.zip
+
+enable:
+    gnome-extensions enable {{uuid}}
+
+disable:
+    gnome-extensions disable {{uuid}}
+
+prefs:
+    gnome-extensions prefs {{uuid}}
+
+clean:
+    rm -f {{uuid}}.zip schemas/gschemas.compiled
+
+# Throwaway nested GNOME Shell for fast iteration. Needs a gnome-shell binary
+# on PATH — on a Plasma-only machine this target stays out of the dev shell.
+nested:
+    dbus-run-session -- gnome-shell --nested --wayland

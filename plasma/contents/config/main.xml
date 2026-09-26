@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+
+    <!-- Ordered list of provider ids, top-to-bottom as shown in the panel -->
+    <entry name="providerOrder" type="StringList">
+      <default>openai-codex,supergrok,cursor,zai,ollama,opencode-go,meta-muse,xiaomi-mimo</default>
+    </entry>
+
+    <!-- Which providers are enabled -->
+    <entry name="enabledProviders" type="StringList">
+      <default>openai-codex,supergrok,cursor,zai,ollama,opencode-go,meta-muse,xiaomi-mimo</default>
+    </entry>
+
+    <!-- Refresh interval (seconds) -->
+    <entry name="refreshInterval" type="Int">
+      <default>300</default>
+    </entry>
+
+    <!-- Z.ai host (api.z.ai international, open.bigmodel.cn mainland) -->
+    <entry name="zaiHost" type="String">
+      <default>https://api.z.ai</default>
+    </entry>
+
+    <!-- Per-provider credentials. Codex/SuperGrok/Muse are optional: the
+         provider prefers the CLI's own auth file when present. Note these
+         are stored in plain text in the plasmoid config file. -->
+    <entry name="tokenOpenaiCodex" type="String">
+      <default></default>
+    </entry>
+    <entry name="tokenSupergrok" type="String">
+      <default></default>
+    </entry>
+    <entry name="tokenCursor" type="String">
+      <default></default>
+    </entry>
+    <entry name="tokenZai" type="String">
+      <default></default>
+    </entry>
+    <entry name="tokenOllama" type="String">
+      <default></default>
+    </entry>
+    <entry name="tokenOpencodeGo" type="String">
+      <default></default>
+    </entry>
+    <entry name="tokenMetaMuse" type="String">
+      <default></default>
+    </entry>
+    <entry name="tokenXiaomiMimo" type="String">
+      <default></default>
+    </entry>
+
+  </group>
+</kcfg>

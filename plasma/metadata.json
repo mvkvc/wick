@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "org.cloudloom.wick",
+        "Name": "Wick",
+        "Category": "System Information",
+        "Description": "Tracks coding-agent subscription token usage in the panel.\nShows 5-hour / weekly / monthly usage bars for OpenAI Codex, SuperGrok, Z.ai, Ollama Cloud, OpenCode Go, Cursor, Meta Muse and Xiaomi MiMo.",
+        "Version": "0.2.0",
+        "Website": "https://github.com/mvkvc/wick",
+        "Icon": "view-statistics",
+        "Authors": [
+            {
+                "Name": "Marko Vukovic"
+            }
+        ]
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

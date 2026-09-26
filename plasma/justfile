@@ -1,0 +1,37 @@
+id := "org.cloudloom.wick"
+dest := env_var("HOME") / ".local/share/plasma/plasmoids" / id
+
+default:
+    @just --list
+
+# Copy the widget into the user plasmoid path; add it to the panel afterwards
+# (right-click panel → Add Widgets → Wick). Restart plasmashell after edits.
+install:
+    rm -rf {{dest}}
+    mkdir -p {{dest}}
+    cp -r metadata.json contents {{dest}}/
+    @echo "Installed to {{dest}} — run 'just plasma restart' to reload plasmashell."
+
+restart:
+    systemctl restart --user plasma-plasmashell
+
+uninstall:
+    rm -rf {{dest}}
+
+# Parse-check every QML file in the package.
+lint:
+    #!/usr/bin/env bash
+    set -e
+    for f in contents/ui/main.qml contents/ui/CompactBars.qml \
+             contents/ui/FullPanel.qml contents/config/config.qml \
+             contents/ui/config/configGeneral.qml; do
+        qmldom "$f" > /dev/null
+        echo "PARSE-OK $f"
+    done
+
+# Provider/model smoke tests: every provider must surface a clean error
+# (no crash, no network) when run without credentials.
+test:
+    qmltestrunner -platform offscreen -input tests/smoke.qml
+
+clean:
