@@ -1,4 +1,7 @@
 schemas/*.compiled
+gnome/schemas/*.compiled
 *.zip
 .zcode/
 .direnv/
+*.pyc
+__pycache__/

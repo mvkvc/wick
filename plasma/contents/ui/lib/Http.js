@@ -57,13 +57,7 @@ function getText(url, headers, cookie) {
 }
 
 function getJson(url, headers, cookie) {
-    return getText(url, headers, cookie).then(JSON.parse);
-}
-
-// Raw GET returning {status, text} — for endpoints where the status itself
-// carries meaning (auth failures, redirects into a login flow).
-function getRaw(url, headers, cookie) {
-    return request({method: 'GET', url: url, headers: headers || {}, cookie: cookie || null});
+    return getText(url, headers || {}, cookie || null).then(JSON.parse);
 }
 
 function postJson(url, body, headers) {

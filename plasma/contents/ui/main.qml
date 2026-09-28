@@ -48,9 +48,10 @@ PlasmoidItem {
     }
 
     // Shell-out channel (executable data engine) — used for the CLI auth-file
-    // reads (XHR file:// is disabled by default in recent Qt) and for writing
-    // Grok's rotated refresh token back to ~/.grok/auth.json. Contents travel
-    // base64-encoded so JSON can never break the shell quoting.
+    // reads (XHR file:// is disabled by default in recent Qt), for writing
+    // Grok's rotated refresh token back to ~/.grok/auth.json, and for the
+    // bundled python reader behind MiMo cookie auto-import. Written content
+    // travels base64-encoded so JSON can never break the shell quoting.
     //
     // Plasma 6 removed PlasmaCore.DataSource; its supported home is
     // Plasma5Support.DataSource (same API), shipped in the plasma5support
@@ -88,6 +89,38 @@ PlasmoidItem {
     function readFile(path) {
         // 2>/dev/null so a missing file resolves to "" instead of error noise.
         return runCommand("sh -c 'cat " + shellQuote(path) + " 2>/dev/null'");
+    }
+
+    // Cookie-based providers (MiMo, Cursor) are fully served by the bundled
+    // python agent — cookie discovery AND the usage requests (Qt's XHR
+    // refuses to send Cookie headers, so the widget could not make these
+    // calls itself). resolvedUrl locates the script inside this plasmoid
+    // package regardless of install root. The agent is a uv single-file
+    // script (PEP 723): run via `uv run` when uv is on PATH so its
+    // cryptography/lz4 dependencies are provisioned automatically, plain
+    // python3 otherwise. Failures surface verbatim: the wrapper folds the
+    // exit code and stderr into the one-line protocol, so a missing uv or a
+    // crash is reported, never swallowed as silence (the executable engine
+    // only hands back stdout).
+    readonly property string cookieAgentScript: {
+        const url = Qt.resolvedUrl("lib/browser-providers.py").toString();
+        return url.startsWith("file://") ? url.substring("file://".length) : url;
+    }
+
+    function runBrowserImport(provider, pasted) {
+        let args = " --provider " + shellQuote(provider);
+        if (pasted)
+            args += " --cookie " + shellQuote(pasted);
+        const runner =
+            "if command -v uv >/dev/null 2>&1; then " +
+            "exec uv run -q --no-project " + shellQuote(root.cookieAgentScript) + args + "; " +
+            "else exec python3 " + shellQuote(root.cookieAgentScript) + args + "; fi";
+        const inner =
+            "out=$(" + runner + " 2>&1); rc=$?; " +
+            "if [ $rc -eq 0 ]; then printf '%s\\n' \"$out\"; " +
+            "else printf 'error: provider agent exited with code %s: %s\\n' \"$rc\" " +
+            "\"$(printf '%s' \"$out\" | tr '\\n' ' ' | head -c 300)\"; fi";
+        return runCommand("sh -c " + shellQuote(inner));
     }
 
     function persistFile(path, contents) {
@@ -140,6 +173,7 @@ PlasmoidItem {
                 zaiHost: cfg.zaiHost,
             },
             readFile: root.readFile,
+            runBrowserImport: root.runBrowserImport,
             persist: root.persistFile,
         };
     }

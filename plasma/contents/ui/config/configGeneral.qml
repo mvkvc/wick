@@ -187,11 +187,11 @@ KCM.SimpleKCM {
                     placeholderText: row.meta.optional
                         ? "optional — uses the CLI login"
                         : {
-                            'cursor': "WorkosCursorSessionToken cookie",
+                            'cursor': "log in at cursor.com in your browser",
                             'zai': "coding-plan token",
                             'ollama': "API key from ollama.com/settings/keys",
                             'opencode-go': "opencode-go API key (sk-…)",
-                            'xiaomi-mimo': "Cookie header from platform.xiaomimimo.com",
+                            'xiaomi-mimo': "log in at platform.xiaomimimo.com in your browser",
                         }[row.modelData] ?? ""
                     text: page.tokenFor(row.modelData)
                     onTextEdited: page.setToken(row.modelData, text)

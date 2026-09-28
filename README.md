@@ -8,6 +8,7 @@ Two frontends, one shared set of provider endpoints:
 |---|---|
 | [`gnome/`](gnome/) | GNOME Shell extension (GJS, libsoup 3, libsecret) — Shell 45–48 |
 | [`plasma/`](plasma/) | KDE Plasma 6 widget (QML) |
+| [`shared/`](shared/) | the python provider agent (cookie discovery + usage requests), packaged into both frontends |
 
 Both support **OpenAI Codex**, **SuperGrok**, **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Cursor**, **Meta Muse**, and **Xiaomi MiMo**, with per-provider enable/order controls and configurable refresh interval.
 
@@ -45,12 +46,9 @@ Caps shown: 5h = $12, weekly = $30, monthly = $60 (dollar-equivalent usage).
 > Before Sep 2026 this provider scraped the workspace dashboard with the browser `auth` cookie; the site redesign moved login to auth.opencode.ai and broke that, so it now uses the endpoint above.
 
 ### Cursor (unofficial)
-Cursor has no public usage API, so Wick calls the same internal endpoint the settings dashboard uses (`cursor.com/api/usage-summary`) with your browser session cookie:
-1. Log in at https://cursor.com/settings in your browser.
-2. DevTools → Application → Cookies → `https://cursor.com` → copy the value of the `WorkosCursorSessionToken` cookie.
-3. Paste it into the Cursor row in settings.
+Cursor has no public usage API, so Wick calls the same internal endpoint the settings dashboard uses (`cursor.com/api/usage-summary`) with the browser session cookie. Log in at https://cursor.com in your browser — that's it: the bundled python agent reads the `WorkosCursorSessionToken` session itself and fetches the usage (memory-only, fresh every refresh; log in again when the session expires). A value pasted into the Cursor row in settings still overrides the browser session.
 
-Usage is the billing-cycle included percent (`individualUsage.plan.totalPercentUsed`). Cursor has no 5h or weekly window. The cookie expires when your session does; re-paste when Wick starts erroring.
+Usage is the billing-cycle included percent (`individualUsage.plan.totalPercentUsed`). Cursor has no 5h or weekly window.
 
 ### SuperGrok (unofficial)
 Easiest: run `grok login` once — Wick reuses the CLI's own OAuth token at `~/.grok/auth.json`, no paste needed. Alternatively, paste an x.ai access token.
@@ -63,13 +61,15 @@ Easiest: run `muse login` once — Wick reuses the API key at `~/.config/muse/au
 Meta exposes no usage API — the CLI receives usage **in-band**, as a `response.subscription_usage` frame inside the SSE stream of its own model requests. Wick sends the same minimal request (16 output tokens, the API minimum) to `api.meta.ai/v1/responses` on each refresh and reads the frame: the 5-hour window percent (and its duration) plus the weekly percent, each with a reset time. The probe is token-weighted and negligible (24 tokens per check; verified not to move the window percent). Accounts without a subscription receive no frame — Wick shows an error instead of numbers.
 
 ### Xiaomi MiMo Token Plan (unofficial)
-Xiaomi sells the MiMo Token Plan on platform.xiaomimimo.com, but quota is only exposed through the console's own account routes — the plan's API key reaches just the inference gateways (`token-plan-cn/ams/sgp.xiaomimimo.com`), which have no quota surface (tested with a real key: the console still answers 401). So Wick uses a browser session, like Cursor:
+Xiaomi sells the MiMo Token Plan on platform.xiaomimimo.com, but quota is only exposed through the console's own account routes — the plan's API key reaches just the inference gateways (`token-plan-cn/ams/sgp.xiaomimimo.com`), which have no quota surface (tested with a real key: the console still answers 401). So Wick uses the web session — and it harvests that session itself:
 
-1. Log in at https://platform.xiaomimimo.com (the balance or token-plan page works).
-2. DevTools → Network → click any `…/api/v1/…` request → Request Headers → copy the `Cookie:` value.
-3. Paste it into the Xiaomi MiMo row in settings. Wick keeps only `api-platform_serviceToken`, `userId`, and the optional `api-platform_ph` / `api-platform_slh` cookies and drops the rest of the header.
+1. Log in at https://platform.xiaomimimo.com in your browser — that's it. The bundled python agent (`shared/browser-providers.py`, copied into the widget at install time) finds the session cookies in the browser profile and fetches the usage itself, in memory only, fresh on every refresh. Firefox keeps session-scoped cookies out of `cookies.sqlite` entirely — the agent also reads the session store (`recovery.jsonlz4`), which is where live console sessions actually live, so it works while the browser is running. Brave/Chromium cookie values are AES-encrypted — the agent reads the keyring secret via KWallet and handles both the classic PBKDF2/AES-CBC scheme and the SHA256-domain-prefix integrity layer of Chromium ≥131. Runs via `uv` (single-file script, PEP 723 — dependencies are provisioned automatically); plain `python3` works too when `cryptography` and `lz4` are importable.
+2. When the session dies, log in again in your browser; the next refresh picks up the new cookie automatically.
+3. A `Cookie:` header pasted into the Xiaomi MiMo row still wins over the browser session.
 
-The plan is a single metered quota for the plan period — no 5-hour or weekly window exists. Wick reads `tokenPlan/usage` (the `plan_total_token` item, the console's "Current plan usage" row; `percent` is a 0–1 fraction) and shows it as one window, with the plan-period reset and plan name from `tokenPlan/detail`. An account with no plan (pay-as-you-go only) is reported as an error rather than a fake 0%, and an expired plan reports the expiry. The session cookie expires with your browser login — re-paste when the popup says the session expired.
+No browser automation, no login automation — Wick never drives the browser, it only reads the session files the browser already wrote (the CodexBar approach). The agent is structured per-browser (`BROWSERS` adapters: Firefox-family and Brave today, other Chromium-family browsers are one more adapter) and per-provider (`PROVIDERS`). The widget-side split is deliberate: Qt's XHR refuses to send Cookie headers, so the requests have to live outside the widget anyway.
+
+The plan is a single metered quota for the plan period — no 5-hour or weekly window exists. Wick reads `tokenPlan/usage` (the `plan_total_token` item, the console's "Current plan usage" row; `percent` is a 0–1 fraction) and shows it as one window, with the plan-period reset and plan name from `tokenPlan/detail`. An account with no plan (pay-as-you-go only) is reported as an error rather than a fake 0%, and an expired plan reports the expiry.
 
 All three gateway regions share this one console, so there is no region setting: `cn` / `ams` / `sgp` are inference hosts (where CLIs send model traffic), not separate accounts or storefronts.
 
@@ -109,6 +109,7 @@ src/
   auth-codex.js  reads ~/.codex/auth.json + refreshes the OAuth token
   auth-grok.js   reads ~/.grok/auth.json + refreshes (writes the rotated token back)
   auth-muse.js   reads the Muse Code CLI's key from ~/.config/muse/auth.json
+  provider-agent.js  spawns the shared/ provider agent for MiMo & Cursor
   model.js       normalized usage shape
   providers/     one module per provider (see layout comment in base.js)
 ```
@@ -127,6 +128,7 @@ Then right-click the panel → **Add Widgets** → search for **Wick**. Click th
 Notes:
 
 - **Requirement**: Plasma 6 keeps the QML dataengine API (auth-file reads, Grok token write-back) only in the compat package — make sure `kdePackages.plasma5support` is in `environment.systemPackages` so plasmashell can import `org.kde.plasma.plasma5support`. Without it the widget fails to load with `PlasmaCore.DataSource is not a type`-style errors.
+- **Requirement**: the MiMo and Cursor providers shell out to the shared agent (`shared/browser-providers.py`, a uv single-file script — put `uv` on PATH, or python3 with `cryptography` + `lz4` importable); it does the cookie discovery and the usage requests, since Qt's XHR cannot send Cookie headers.
 - **Credentials**: Codex / SuperGrok / Meta Muse reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
 - Grok's rotated refresh token is written back to `~/.grok/auth.json` by shelling out once per refresh (base64 round-trip through the executable data engine).
 - Each refresh logs one summary line to the journal (`journalctl --user -u plasma-plasmashell | grep 'wick:'`) — per-provider percents or errors; the only debug surface a plasmoid has.
@@ -141,9 +143,11 @@ contents/
   ui/CompactBars.qml   panel bars
   ui/FullPanel.qml     popup detail
   ui/lib/              HTTP + auth-file helpers, usage model, 8 providers
+                       (browser-providers.py is copied in from shared/ at install)
+  tests/               qmltestrunner smoke tests + provider-agent fixture test
 ```
 
 ## Known limitations
 
 - The Codex endpoint, the SuperGrok billing endpoint, the OpenCode Go usage endpoint, the Cursor usage endpoint, the Meta Muse usage frame, and the Xiaomi MiMo console usage endpoint are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.
-- Plasma: pasted credentials are plain-text config (no KWallet yet); auto-import of browser cookies is a follow-up on both frontends.
+- MiMo and Cursor run the shared python agent and keep everything it touches (session cookie, usage JSON) in memory only — a browser login never lands in the plasmoid's plain-text config. Firefox-family and Brave stores are read today; the agent's per-browser adapters make other Chromium-family browsers a contained follow-up.

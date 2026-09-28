@@ -2,19 +2,23 @@ import QtQuick
 import QtTest
 import "../contents/ui/lib/Providers.js" as Providers
 import "../contents/ui/lib/Model.js" as Model
-import "../contents/ui/lib/provider-cursor.js" as Cursor
-import "../contents/ui/lib/provider-xiaomi-mimo.js" as MiMo
 import "../contents/ui/lib/provider-opencode-go.js" as OpenCode
+import "../contents/ui/lib/ProviderAgent.js" as Agent
 
 TestCase {
     name: "Wick"
-    // No auth files (readFile -> "") and no secrets: every provider must
-    // reject BEFORE any network call and surface an errorUsage.
+    // No auth files (readFile -> ""), no secrets, and the agent answering a
+    // clean provider-level error: every provider must surface an errorUsage
+    // and no provider may crash.
     readonly property var ctx: ({
         home: "/nonexistent-wick-home",
         secrets: {},
         settings: {},
         readFile: function(path) { return Promise.resolve(""); },
+        runBrowserImport: function(provider, pasted) {
+            return Promise.resolve(
+                "error: No browser session for example.com — log in at example.com in your browser.");
+        },
         persist: function() {}
     })
 
@@ -43,27 +47,35 @@ TestCase {
     }
 
     function test_parsers() {
-        // Cursor: bare token value gets wrapped into a cookie
-        compare(Cursor.normalizeCookie("abc123"), "WorkosCursorSessionToken=abc123");
-        compare(Cursor.normalizeCookie("Cookie: WorkosCursorSessionToken=abc123"),
-                "WorkosCursorSessionToken=abc123");
-        verify((function() { try { Cursor.normalizeCookie(""); return false; } catch (e) { return true; } })());
-
-        // MiMo: cookie whitelist + UTC period-end normalization
-        const cookie = MiMo.normalizeCookie(
-            "foo=1; api-platform_serviceToken=svc; userId=42; api-platform_slh=slh; api-platform_serviceToken=dup");
-        compare(cookie, "api-platform_serviceToken=svc; userId=42; api-platform_slh=slh");
-        compare(MiMo.periodEnd("2026-06-27 23:59:59"), "2026-06-27T23:59:59.000Z");
-        compare(MiMo.periodEnd("2026-06-27T23:59:59Z"), "2026-06-27T23:59:59.000Z");
-        verify(MiMo.periodEnd(null) === null);
-        verify(MiMo.usedPercent({used: 5, limit: 10}) === 50);
-        verify(MiMo.usedPercent({percent: 0.44}) === 44);
-
         // OpenCode: old dashboard cookie is rejected with guidance
         verify((function() {
             try { OpenCode.normalizeKey("Fe26.2**junk"); return false; }
             catch (e) { return String(e).includes("sk-"); }
         })());
+    }
+
+    // ---------- provider-agent output protocol (MiMo/Cursor) ----------
+
+    function test_agentLines() {
+        const meta = {id: 'xiaomi-mimo', name: 'Xiaomi MiMo', color: '#ff6900', source: 'unofficial'};
+        // JSON usage answer hydrates through Model.
+        const ok = Agent.fromAgentLine(
+            '{"id":"xiaomi-mimo","plan":"Pro","current":{"used":25,"limit":100,"percent":25,"resetsAt":"2026-06-27T23:59:59+00:00","label":"Token Plan"}}',
+            meta);
+        verify(ok.error === null && ok.windows.current !== null);
+        compare(ok.windows.current.percent, 25);
+        compare(ok.windows.current.label, "Token Plan");
+        compare(ok.plan, "Pro");
+        // Provider-level error answer → errorUsage, no windows.
+        const err = Agent.fromAgentLine('{"error":"Session expired — log in again."}', meta);
+        verify(err.error !== null && err.windows.current === null);
+        // Transport failure line (from the main.qml wrapper) → errorUsage.
+        const transport = Agent.fromAgentLine(
+            'error: provider agent exited with code 127: python3: command not found', meta);
+        verify(String(transport.error).includes('command not found'));
+        // Silence (python3 missing) carries the fix in the message.
+        const silent = Agent.fromAgentLine('', meta);
+        verify(String(silent.error).includes('python3'));
     }
 
     // ---------- async error-path per provider ----------

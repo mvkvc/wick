@@ -101,6 +101,8 @@ export default class WickExtension extends Extension {
             settings: {
                 zaiHost: this._settings.get_string('zai-host'),
             },
+            // Shared provider agent (cookie providers), spawned by src/provider-agent.js.
+            providerAgentScript: this.dir.get_child('src').get_child('browser-providers.py').get_path(),
         };
     }
 

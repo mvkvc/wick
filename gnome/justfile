@@ -4,11 +4,15 @@ files := "extension.js prefs.js metadata.json stylesheet.css src schemas"
 default:
     @just --list
 
-# Compile the settings schema and build the installable zip.
+# Compile the settings schema and build the installable zip. The cookie-
+# provider agent has one source of truth in shared/ — it is copied in for
+# packaging and removed again so the tree stays clean.
 zip:
     glib-compile-schemas schemas/
+    cp ../shared/browser-providers.py src/
     rm -f {{uuid}}.zip
     zip -r {{uuid}}.zip {{files}}
+    rm src/browser-providers.py
 
 install: zip
     gnome-extensions install --force {{uuid}}.zip

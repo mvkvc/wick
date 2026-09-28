@@ -16,7 +16,7 @@ const PROVIDERS = [
     {id: 'supergrok', name: 'SuperGrok', secret: 'supergrok',
      hint: 'Run `grok login` so Wick can reuse ~/.grok/auth.json, or paste an access token.'},
     {id: 'cursor', name: 'Cursor', secret: 'cursor',
-     hint: 'Log in to cursor.com, then paste the value of the WorkosCursorSessionToken cookie (DevTools → Application → Cookies).'},
+     hint: 'Log in at cursor.com in your browser — Wick reads the session automatically.'},
     {id: 'zai', name: 'Z.ai / Zhipu', secret: 'zai',
      hint: 'Paste your Z.ai coding-plan token (sent as-is, no "Bearer" prefix).'},
     {id: 'ollama', name: 'Ollama Cloud', secret: 'ollama',
@@ -26,7 +26,7 @@ const PROVIDERS = [
     {id: 'meta-muse', name: 'Meta Muse', secret: 'meta-muse',
      hint: 'Run `muse login` once and Wick reuses the key from ~/.config/muse/auth.json — or paste a Meta API key (LLM|…). Requires a Muse Code subscription plan.'},
     {id: 'xiaomi-mimo', name: 'Xiaomi MiMo', secret: 'xiaomi-mimo',
-     hint: 'Log in at platform.xiaomimimo.com, then DevTools → Network → copy the Cookie header from any /api/v1 request (needs api-platform_serviceToken + userId). One console serves every gateway region (cn / ams / sgp). Re-paste when the session expires.'},
+     hint: 'Log in at platform.xiaomimimo.com in your browser — Wick reads the session automatically. One console serves every gateway region (cn / ams / sgp).'},
 ];
 
 export default class WickPrefs extends ExtensionPreferences {

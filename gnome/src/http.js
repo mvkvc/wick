@@ -50,13 +50,6 @@ export function getJson(url, headers = {}, cookie = null) {
     return getText(url, headers, cookie).then(JSON.parse);
 }
 
-// Raw-text GET returning {status, text} — for endpoints where the status
-// itself carries meaning (auth failures, redirects into a login flow).
-// Callers interpret the status.
-export function getRaw(url, headers = {}, cookie = null) {
-    return request({method: 'GET', url, headers, cookie});
-}
-
 export function postJson(url, body, headers = {}) {
     return request({method: 'POST', url, headers, body}).then(r => {
         // OAuth token endpoints may return 200; accept 2xx for safety.
