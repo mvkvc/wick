@@ -1,6 +1,9 @@
-// Wick settings dialog: refresh interval, Z.ai host, and one row per provider
-// with an enable checkbox, credential field (masked) and up/down ordering.
-// The cfg_* properties are auto-bound to the config keys in config/main.xml.
+// Wick settings dialog: refresh interval and the provider entries. The list
+// starts empty — "Add provider" appends a row, each row picks its provider
+// type from a dropdown, and the same type may be added more than once (two
+// subscriptions, each with its own credential).
+// Each row is stored as one JSON string in the providerEntries StringList:
+//   {"type": "<provider id>", "token": "...", "label": "..."}
 //
 // All cfg_* access is id-qualified (page.cfg_*) on purpose: inside function
 // bodies and Qt.callLater closures the bare identifiers are not reliably
@@ -19,29 +22,7 @@ KCM.SimpleKCM {
     id: page
 
     property int cfg_refreshInterval: 300
-    property string cfg_zaiHost: "https://api.z.ai"
-    property var cfg_providerOrder: []
-    property var cfg_enabledProviders: []
-    property string cfg_tokenOpenaiCodex: ""
-    property string cfg_tokenSupergrok: ""
-    property string cfg_tokenCursor: ""
-    property string cfg_tokenZai: ""
-    property string cfg_tokenOllama: ""
-    property string cfg_tokenOpencodeGo: ""
-    property string cfg_tokenMetaMuse: ""
-    property string cfg_tokenXiaomiMimo: ""
-
-    // provider id -> cfg_ property suffix for its credential
-    readonly property var tokenKeys: ({
-        'openai-codex': 'OpenaiCodex',
-        'supergrok': 'Supergrok',
-        'cursor': 'Cursor',
-        'zai': 'Zai',
-        'ollama': 'Ollama',
-        'opencode-go': 'OpencodeGo',
-        'meta-muse': 'MetaMuse',
-        'xiaomi-mimo': 'XiaomiMimo',
-    })
+    property var cfg_providerEntries: []
 
     readonly property var providerMeta: Providers.all().map(p => ({
         id: p.id, name: p.name, source: p.source,
@@ -49,57 +30,68 @@ KCM.SimpleKCM {
     }))
 
     function metaById(id) {
-        return providerMeta.find(m => m.id === id) ?? {id: id, name: id, source: ''};
+        return providerMeta.find(m => m.id === id) ?? null;
     }
 
-    function tokenFor(id) {
-        return page["cfg_token" + tokenKeys[id]] ?? "";
+    // Local working copy — [{type, token, label}]. Written back to
+    // cfg_providerEntries on every change so the dialog's OK/Apply persists.
+    property var entries: []
+
+    function persist() {
+        page.cfg_providerEntries = page.entries.map(e => JSON.stringify(e));
     }
 
-    function setToken(id, value) {
-        page["cfg_token" + tokenKeys[id]] = value;
+    // Token/label edits mutate the row object in place and persist WITHOUT
+    // reassigning page.entries — reassigning would rebuild every delegate
+    // and steal focus from the field being typed in (no change signal on a
+    // plain object property means no binding re-evaluates either).
+    function setEntryField(index, field, value) {
+        page.entries[index][field] = value;
+        page.persist();
     }
 
-    // Local working copies — written back to cfg_* on every change so the
-    // dialog's OK/Apply persists them.
-    property var orderList: []
-    property var enabledList: []
+    // Structural changes (add/remove/reorder/type change) go through here:
+    // replace + persist so the Repeater rebuilds its delegates.
+    function replaceEntries(list) {
+        page.entries = list;
+        page.persist();
+    }
 
-    function setEnabled(id, on) {
-        const list = page.enabledList.slice();
-        const i = list.indexOf(id);
-        if (on && i < 0)
-            list.push(id);
-        if (!on && i >= 0)
-            list.splice(i, 1);
-        page.enabledList = list;
-        page.cfg_enabledProviders = list;
+    function addEntry() {
+        // Always start new rows on the first provider (OpenAI Codex); the
+        // dropdown is right there to change it.
+        page.replaceEntries(page.entries.concat([
+            {type: Providers.KNOWN_IDS[0], token: "", label: ""}]));
+    }
+
+    function removeEntry(index) {
+        const list = page.entries.slice();
+        list.splice(index, 1);
+        page.replaceEntries(list);
     }
 
     function move(from, to) {
-        const list = page.orderList.slice();
-        if (to < 0 || to >= list.length)
+        if (to < 0 || to >= page.entries.length)
             return;
-        const id = list.splice(from, 1)[0];
-        list.splice(to, 0, id);
-        page.orderList = list;
-        page.cfg_providerOrder = list;
+        const list = page.entries.slice();
+        const e = list.splice(from, 1)[0];
+        list.splice(to, 0, e);
+        page.replaceEntries(list);
     }
 
-    // Seed the working lists from config. Deferred once: the config loader
+    // Seed the working list from config. Deferred once: the config loader
     // pushes the real values into the cfg_ properties right after creation.
     function initFromConfig() {
-        const order = (page.cfg_providerOrder && page.cfg_providerOrder.length)
-            ? page.cfg_providerOrder.slice() : Providers.KNOWN_IDS.slice();
-        Providers.KNOWN_IDS.forEach(id => {
-            if (!order.includes(id))
-                order.push(id);
-        });
-        page.orderList = order;
-        page.enabledList = (page.cfg_enabledProviders && page.cfg_enabledProviders.length)
-            ? page.cfg_enabledProviders.slice() : Providers.KNOWN_IDS.slice();
+        const list = [];
+        for (const s of (page.cfg_providerEntries ?? [])) {
+            let o = null;
+            try { o = JSON.parse(s); } catch (e) {}
+            if (o && typeof o.type === "string" && page.metaById(o.type))
+                list.push({type: o.type, token: String(o.token ?? ""),
+                           label: String(o.label ?? "")});
+        }
+        page.entries = list;
         intervalBox.currentIndex = intervalBox.indexOfValue(page.cfg_refreshInterval);
-        zaiHostBox.currentIndex = zaiHostBox.indexOfValue(page.cfg_zaiHost);
     }
 
     Component.onCompleted: Qt.callLater(page.initFromConfig)
@@ -131,55 +123,66 @@ KCM.SimpleKCM {
             Layout.fillWidth: true
         }
 
-        Kirigami.FormLayout {
-            Layout.fillWidth: true
-
-            QQC2.ComboBox {
-                id: zaiHostBox
-                Kirigami.FormData.label: "Z.ai host:"
-                textRole: "label"
-                valueRole: "value"
-                model: [
-                    {label: "International (api.z.ai)", value: "https://api.z.ai"},
-                    {label: "Mainland (open.bigmodel.cn)", value: "https://open.bigmodel.cn"},
-                ]
-                onActivated: page.cfg_zaiHost = currentValue
-            }
-        }
-
-        Kirigami.Separator {
-            Layout.fillWidth: true
-        }
-
         QQC2.Label {
-            text: "Providers — enable, log in, and order with the arrows. " +
-                  "Codex / SuperGrok / Muse prefer the CLI's own login file; the field is a fallback."
+            text: "Providers — start empty: add the ones you use, log in, and " +
+                  "order with the arrows. The same provider can be added more " +
+                  "than once (e.g. two Z.ai plans); give each a label to tell " +
+                  "them apart. Codex / SuperGrok / Muse prefer the CLI's own " +
+                  "login file; the field is a fallback."
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
             color: Kirigami.Theme.disabledTextColor
         }
 
+        QQC2.Label {
+            visible: page.entries.length === 0
+            text: "No providers configured yet — add one below."
+            Layout.fillWidth: true
+            color: Kirigami.Theme.disabledTextColor
+        }
+
         Repeater {
-            model: page.orderList
+            model: page.entries
 
             delegate: RowLayout {
                 id: row
                 required property int index
-                required property var modelData  // provider id
+                required property var modelData  // {type, token, label}
 
-                readonly property var meta: page.metaById(row.modelData)
+                readonly property var meta: page.metaById(row.modelData.type)
 
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
 
-                QQC2.CheckBox {
-                    checked: page.enabledList.includes(row.modelData)
-                    onToggled: page.setEnabled(row.modelData, checked)
+                QQC2.ComboBox {
+                    id: typeBox
+                    textRole: "name"
+                    model: page.providerMeta
+                    // Index computed from the model array directly — NOT
+                    // ComboBox.indexOfValue(): that binding has no tracked
+                    // dependency on `model`, evaluates once before the model
+                    // is ready, and stuck every row on the first entry
+                    // (Codex). page.providerMeta is referenced explicitly, so
+                    // the binding re-evaluates properly.
+                    currentIndex: {
+                        const idx = page.providerMeta.findIndex(
+                            m => m.id === row.modelData.type);
+                        return idx < 0 ? 0 : idx;
+                    }
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 8.5
+                    onActivated: {
+                        // Structural change: persist, then reassign so the
+                        // credential placeholder follows the new type.
+                        page.setEntryField(row.index, "type",
+                                           page.providerMeta[typeBox.currentIndex].id);
+                        page.entries = page.entries.slice();
+                    }
                 }
-                QQC2.Label {
-                    text: row.meta.name
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 8
-                    elide: Text.ElideRight
+                QQC2.TextField {
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                    placeholderText: "Label (optional)"
+                    text: row.modelData.label
+                    onTextEdited: page.setEntryField(row.index, "label", text)
                 }
                 QQC2.TextField {
                     Layout.fillWidth: true
@@ -192,9 +195,9 @@ KCM.SimpleKCM {
                             'ollama': "API key from ollama.com/settings/keys",
                             'opencode-go': "opencode-go API key (sk-…)",
                             'xiaomi-mimo': "log in at platform.xiaomimimo.com in your browser",
-                        }[row.modelData] ?? ""
-                    text: page.tokenFor(row.modelData)
-                    onTextEdited: page.setToken(row.modelData, text)
+                        }[row.modelData.type] ?? ""
+                    text: row.modelData.token
+                    onTextEdited: page.setEntryField(row.index, "token", text)
                 }
                 QQC2.ToolButton {
                     icon.name: "go-up"
@@ -205,12 +208,24 @@ KCM.SimpleKCM {
                 }
                 QQC2.ToolButton {
                     icon.name: "go-down"
-                    enabled: row.index < page.orderList.length - 1
+                    enabled: row.index < page.entries.length - 1
                     onClicked: page.move(row.index, row.index + 1)
                     QQC2.ToolTip.text: "Move down"
                     QQC2.ToolTip.visible: hovered
                 }
+                QQC2.ToolButton {
+                    icon.name: "list-remove"
+                    onClicked: page.removeEntry(row.index)
+                    QQC2.ToolTip.text: "Remove"
+                    QQC2.ToolTip.visible: hovered
+                }
             }
+        }
+
+        QQC2.Button {
+            icon.name: "list-add"
+            text: "Add provider"
+            onClicked: page.addEntry()
         }
     }
 }

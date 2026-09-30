@@ -17,7 +17,8 @@
 .import "Http.js" as Http
 .import "Model.js" as Model
 
-var META = {id: 'zai', name: 'Z.ai', color: '#3872e0', source: 'api'};
+var META = {id: 'zai', name: 'Z.ai (International)', color: '#3872e0', source: 'api',
+            host: 'https://api.z.ai'};
 var PATH = '/api/monitor/usage/quota/limit';
 
 function msToIso(ms) {
@@ -34,7 +35,7 @@ function fetch(ctx) {
     if (!token)
         return Promise.reject(new Error('No Z.ai token: paste your coding-plan token in Wick settings.'));
 
-    var host = ctx.settings.zaiHost || 'https://api.z.ai';
+    var host = META.host;
     return Http.getJson(host + PATH, {Authorization: token}).then(function(resp) {
         if (resp?.success === false || (resp?.code != null && resp.code !== 200))
             throw new Error('Z.ai API error: ' + (resp?.msg ?? 'unknown') +

@@ -64,7 +64,7 @@ PlasmaExtras.Representation {
 
                 PlasmaComponents3.Label {
                     visible: root.usages.length === 0
-                    text: "No providers enabled.\nOpen Wick settings to enable & log in."
+                    text: "No providers configured.\nOpen Wick settings to add one."
                     color: Kirigami.Theme.disabledTextColor
                 }
 
@@ -81,7 +81,12 @@ PlasmaExtras.Representation {
 
                         PlasmaComponents3.Label {
                             Layout.fillWidth: true
+                            // entryLabel (optional, set per row in settings)
+                            // comes first so duplicate provider rows — two
+                            // subscriptions of the same type — stay apart.
                             text: section.usage.name
+                                + (section.usage.entryLabel
+                                    ? " (" + section.usage.entryLabel + ")" : "")
                                 + (section.usage.plan ? " · " + section.usage.plan : "")
                                 + "  (" + section.usage.source + ")"
                             font.bold: true

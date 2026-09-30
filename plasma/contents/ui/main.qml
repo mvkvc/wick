@@ -1,4 +1,5 @@
-// Wick for Plasma 6 — lifecycle: periodic refresh of all enabled providers,
+// Wick for Plasma 6 — lifecycle: periodic refresh of the configured provider
+// entries (the list starts empty and is built in the settings dialog),
 // config wiring, and the panel bars + popup detail.
 import QtQuick
 import QtCore
@@ -144,11 +145,7 @@ PlasmoidItem {
                 refreshTimer.restart();
                 return;
             }
-            if (key === "providerOrder") {
-                root.render();
-                return;
-            }
-            if (key === "enabledProviders" || key === "zaiHost" || key.startsWith("token")) {
+            if (key === "providerEntries") {
                 root.render();
                 root.refresh();
             }
@@ -156,52 +153,81 @@ PlasmoidItem {
     }
 
     function makeCtx() {
-        const cfg = Plasmoid.configuration;
         return {
             home: root.home,
-            secrets: {
-                'openai-codex': cfg.tokenOpenaiCodex,
-                supergrok: cfg.tokenSupergrok,
-                cursor: cfg.tokenCursor,
-                zai: cfg.tokenZai,
-                ollama: cfg.tokenOllama,
-                'opencode-go': cfg.tokenOpencodeGo,
-                'meta-muse': cfg.tokenMetaMuse,
-                'xiaomi-mimo': cfg.tokenXiaomiMimo,
-            },
-            settings: {
-                zaiHost: cfg.zaiHost,
-            },
+            secrets: {},
             readFile: root.readFile,
             runBrowserImport: root.runBrowserImport,
             persist: root.persistFile,
         };
     }
 
-    function activeOrder() {
+    // The configured entries, in panel order. Each config string is a JSON
+    // object {type, token, label}; unknown types (e.g. after a provider is
+    // dropped in a future version) and malformed rows are skipped.
+    function activeEntries() {
+        const entries = [];
+        for (const s of (Plasmoid.configuration.providerEntries ?? [])) {
+            let o = null;
+            try { o = JSON.parse(s); } catch (e) {}
+            if (o && typeof o.type === "string" && Providers.byId(o.type))
+                entries.push({type: o.type, token: String(o.token ?? ""),
+                              label: String(o.label ?? "")});
+        }
+        return entries;
+    }
+
+    // One-time upgrade from the preset model (providerOrder/enabledProviders
+    // + per-provider token keys): every previously enabled provider becomes
+    // an entry carrying its old credential.
+    function migrateLegacyConfig() {
         const cfg = Plasmoid.configuration;
+        if ((cfg.providerEntries ?? []).length)
+            return;
+        const legacyTokens = {
+            'openai-codex': cfg.tokenOpenaiCodex,
+            supergrok: cfg.tokenSupergrok,
+            cursor: cfg.tokenCursor,
+            zai: cfg.tokenZai,
+            ollama: cfg.tokenOllama,
+            'opencode-go': cfg.tokenOpencodeGo,
+            'meta-muse': cfg.tokenMetaMuse,
+            'xiaomi-mimo': cfg.tokenXiaomiMimo,
+        };
         const enabled = new Set(cfg.enabledProviders ?? []);
-        return Providers.resolveOrder(cfg.providerOrder ?? []).filter(id => enabled.has(id));
+        const entries = Providers.resolveOrder(cfg.providerOrder ?? [])
+            .filter(id => enabled.has(id))
+            .map(id => JSON.stringify({type: id, token: legacyTokens[id] ?? "", label: ""}));
+        cfg.providerEntries = entries;
     }
 
     function refresh() {
-        const ids = activeOrder();
-        // No providers enabled: show empty state, no network work.
-        if (ids.length === 0) {
+        const entries = root.activeEntries();
+        // Nothing configured: show empty state, no network work.
+        if (entries.length === 0) {
             root.usages = [];
             render();
             return;
         }
         const ctx = makeCtx();
-        Promise.all(ids.map(id => {
-            const p = Providers.byId(id);
-            return p ? p.fetch(ctx) : Promise.resolve(null);
+        Promise.all(entries.map(entry => {
+            const p = Providers.byId(entry.type);
+            if (!p)
+                return Promise.resolve(null);
+            // Per-entry credential: the same provider type may appear in
+            // several rows (two subscriptions), each with its own token.
+            const secrets = Object.assign({}, ctx.secrets);
+            if (entry.token)
+                secrets[entry.type] = entry.token;
+            return p.fetch(Object.assign({}, ctx, {secrets: secrets}));
         })).then(results => {
             root.usages = results;
             root.lastUpdated = new Date();
             // One concise line per refresh — the journal is the only debug
             // surface a plasmoid has (journalctl --user -u plasma-plasmashell).
             console.info("wick:", results.map(u => {
+                if (!u)
+                    return "?";
                 if (u.error)
                     return u.id + " ERROR: " + String(u.error).slice(0, 90);
                 const pct = [u.windows.current, u.windows.weekly, u.windows.monthly]
@@ -213,28 +239,37 @@ PlasmoidItem {
         }).catch(e => console.warn("wick: refresh failed:", e));
     }
 
-    function render() {
-        const byIdMap = {};
-        for (const u of root.usages)
-            byIdMap[u.id] = u;
-        const ids = activeOrder();
+    // usage objects are aligned with activeEntries() by index; the id check
+    // keeps a stale result from the previous config from being shown for the
+    // wrong row while a refresh is in flight.
+    function alignUsages(entries) {
+        return entries.map((entry, i) => {
+            const u = root.usages[i];
+            if (!u || u.id !== entry.type)
+                return null;
+            u.entryLabel = entry.label;
+            return u;
+        }).filter(u => u !== null);
+    }
 
-        // Bars: only providers that actually returned usage windows. The bar
+    function render() {
+        const entries = root.activeEntries();
+        const aligned = alignUsages(entries);
+
+        // Bars: only entries that actually returned usage windows. The bar
         // shows the 5h window (falling back to weekly/monthly), but if ANY
         // window is capped, show full grey — you're blocked regardless.
-        root.barsModel = ids.filter(id => {
-            const u = byIdMap[id];
-            return u && !u.error &&
-                (u.windows.current || u.windows.weekly || u.windows.monthly);
-        }).map(id => {
-            const w = byIdMap[id].windows;
+        root.barsModel = aligned.filter(u => !u.error &&
+            (u.windows.current || u.windows.weekly || u.windows.monthly)
+        ).map(u => {
+            const w = u.windows;
             const blocked = hasExhaustedWindow(w);
             const percent = blocked ? 100
                 : (w.current?.percent ?? w.weekly?.percent ?? w.monthly?.percent ?? null);
-            return {id: id, percent: percent, blocked: blocked};
+            return {id: u.id, percent: percent, blocked: blocked};
         });
 
-        root.fullModel = ids.map(id => byIdMap[id]).filter(u => u);
+        root.fullModel = aligned;
     }
 
     function hasExhaustedWindow(windows) {
@@ -244,15 +279,19 @@ PlasmoidItem {
         });
     }
 
-    // Panel-hover tooltip: one compact line per provider (slot-based window
+    // Panel-hover tooltip: one compact line per entry (slot-based window
     // shorts; the popup has the full labels) plus a short error note, so the
     // whole list stays inside the tooltip's height cap — long error text used
-    // to push the trailing providers out of view.
+    // to push the trailing providers out of view. The entry label (set in
+    // settings) comes first after the name, so duplicate provider rows
+    // (two subscriptions) stay tellable apart.
     readonly property string tooltipText: {
         const shorts = {current: "5h", weekly: "Wk", monthly: "Mo"};
         const lines = [];
         for (const u of root.fullModel) {
-            const head = u.name + (u.plan ? " · " + u.plan : "");
+            const head = u.name
+                + (u.entryLabel ? " (" + u.entryLabel + ")" : "")
+                + (u.plan ? " · " + u.plan : "");
             if (u.error) {
                 let msg = String(u.error);
                 const dash = msg.indexOf(" — ");
@@ -274,11 +313,14 @@ PlasmoidItem {
                 lines.push(head + " — " + parts.join(" · "));
         }
         if (lines.length === 0)
-            return "Not configured — click to open Wick settings.";
+            return "Not configured — click to open Wick settings and add a provider.";
         if (root.lastUpdated)
             lines.push("Updated " + root.lastUpdated.toLocaleTimeString());
         return lines.join("\n");
     }
 
-    Component.onCompleted: render()
+    Component.onCompleted: {
+        migrateLegacyConfig();
+        render();
+    }
 }

@@ -2,7 +2,8 @@
 // endpoints and parsing as the GNOME Shell providers; each exports a single
 // `provider` object: { id, name, color, source, fetch(ctx) -> Promise<Usage> }.
 //
-// `ctx` = { home, secrets: {id: token}, settings: {zaiHost}, persist(path, contents) }.
+// `ctx` = { home, secrets: {id: token}, readFile(path), runBrowserImport(provider, pasted),
+// persist(path, contents) }.
 .pragma library
 .import "provider-codex.js" as Codex
 .import "provider-supergrok.js" as Supergrok
