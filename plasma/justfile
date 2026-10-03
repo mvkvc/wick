@@ -10,8 +10,10 @@ install:
     rm -rf {{dest}}
     mkdir -p {{dest}}
     cp -r metadata.json contents {{dest}}/
-    # The cookie-provider agent has one source of truth in shared/.
+    # The cookie-provider agent and the provider core have one source of
+    # truth in shared/.
     cp ../shared/browser-providers.py {{dest}}/contents/ui/lib/
+    cp ../shared/providers-core.js {{dest}}/contents/ui/lib/
     @echo "Installed to {{dest}} — run 'just plasma restart' to reload plasmashell."
 
 restart:
@@ -35,9 +37,12 @@ lint:
 test: test-qml test-cookies
 
 # Provider/model smoke tests: every provider must surface a clean error
-# (no crash, no network) when run without credentials.
+# (no crash, no network) when run without credentials. The shared core is
+# copied in for the run; it is generated, not checked in.
 test-qml:
+    cp ../shared/providers-core.js contents/ui/lib/
     qmltestrunner -platform offscreen -input tests/smoke.qml
+    rm contents/ui/lib/providers-core.js
 
 # The cookie-provider agent: WAL-rotated token wins with the sidecar
 # present, pre-rotation token without it; the cursor provider reads its

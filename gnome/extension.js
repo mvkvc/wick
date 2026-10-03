@@ -6,16 +6,31 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {Indicator} from './src/indicator.js';
 import {resolveOrder, byId} from './src/providers/base.js';
-// Importing the provider modules registers them in the registry.
-import './src/providers/openai-codex.js';
-import './src/providers/supergrok.js';
-import './src/providers/cursor.js';
-import './src/providers/zai.js';
-import './src/providers/ollama.js';
-import './src/providers/opencode-go.js';
-import './src/providers/meta-muse.js';
-import './src/providers/xiaomi-mimo.js';
+import {request} from './src/http.js';
+import {runBrowserImport} from './src/provider-agent.js';
 import * as secrets from './src/secrets.js';
+
+// Sync read for the shared core's ctx.readFile (CLI auth files: tiny, and
+// the old provider modules read them synchronously too). Missing file → ''.
+function readFileSync(path) {
+    try {
+        const [ok, bytes] = GLib.file_get_contents(path);
+        return ok ? new TextDecoder().decode(bytes) : '';
+    } catch {
+        return '';
+    }
+}
+
+// Atomic write for the shared core's ctx.persist (Grok's rotated refresh
+// token). Fire-and-forget: a write failure is logged, the fetch still succeeds.
+function persistFile(path, contents) {
+    try {
+        GLib.file_set_contents(path, contents);
+    } catch (e) {
+        console.warn(`wick: failed to persist ${path}: ${e}`);
+    }
+    return Promise.resolve();
+}
 
 export default class WickExtension extends Extension {
     enable() {
@@ -85,9 +100,12 @@ export default class WickExtension extends Extension {
         }
     }
 
-    // Build the provider fetch context: secrets + relevant settings values.
+    // Build the provider fetch context for the shared provider core:
+    // credentials, settings and every frontend capability it needs (HTTP
+    // transport, file IO, the python cookie agent).
     _ctx() {
-        return {
+        const ctx = {
+            home: GLib.get_home_dir(),
             secrets: {
                 'openai-codex': secrets.lookup('openai-codex'),
                 zai: secrets.lookup('zai'),
@@ -97,13 +115,19 @@ export default class WickExtension extends Extension {
                 cursor: secrets.lookup('cursor'),
                 'meta-muse': secrets.lookup('meta-muse'),
                 'xiaomi-mimo': secrets.lookup('xiaomi-mimo'),
+                minimax: secrets.lookup('minimax'),
             },
             settings: {
                 zaiHost: this._settings.get_string('zai-host'),
             },
+            request,
+            readFile: path => Promise.resolve(readFileSync(path)),
+            persist: persistFile,
             // Shared provider agent (cookie providers), spawned by src/provider-agent.js.
             providerAgentScript: this.dir.get_child('src').get_child('browser-providers.py').get_path(),
         };
+        ctx.runBrowserImport = (provider, pasted) => runBrowserImport(ctx, provider, pasted);
+        return ctx;
     }
 
     _activeOrder() {

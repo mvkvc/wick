@@ -1,11 +1,14 @@
-// HTTP helpers built on libsoup 3. Never blocks the Shell main thread — all
-// requests are async via send_and_read_async and returned as Promises.
+// HTTP transport for the shared provider core, built on libsoup 3. Never
+// blocks the Shell main thread — all requests are async via
+// send_and_read_async and returned as Promises. The core calls ctx.request
+// with {method, url, headers, cookie, body, contentType} and expects
+// {status, text}.
 import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
 
 const _session = new Soup.Session({timeout: 20});
 
-function request({method = 'GET', url, headers = {}, cookie = null, body = null, contentType = 'application/json'}) {
+export function request({method = 'GET', url, headers = {}, cookie = null, body = null, contentType = 'application/json'}) {
     return new Promise((resolve, reject) => {
         let message;
         try {
@@ -35,48 +38,5 @@ function request({method = 'GET', url, headers = {}, cookie = null, body = null,
                 reject(e);
             }
         });
-    });
-}
-
-export function getText(url, headers = {}, cookie = null) {
-    return request({method: 'GET', url, headers, cookie}).then(r => {
-        if (r.status !== 200)
-            throw new Error(`HTTP ${r.status} for ${url}`);
-        return r.text;
-    });
-}
-
-export function getJson(url, headers = {}, cookie = null) {
-    return getText(url, headers, cookie).then(JSON.parse);
-}
-
-export function postJson(url, body, headers = {}) {
-    return request({method: 'POST', url, headers, body}).then(r => {
-        // OAuth token endpoints may return 200; accept 2xx for safety.
-        if (r.status < 200 || r.status >= 300)
-            throw new Error(`HTTP ${r.status} for ${url}`);
-        return JSON.parse(r.text);
-    });
-}
-
-// Raw-text POST returning {status, text} — for endpoints whose response is
-// not a single JSON document (e.g. SSE streams). Callers interpret the status.
-export function postText(url, body, headers = {}) {
-    return request({method: 'POST', url, headers, body});
-}
-
-// Form-encoded POST — used by OAuth token endpoints (e.g. auth.x.ai) that
-// reject JSON bodies with HTTP 415.
-export function postForm(url, params, headers = {}) {
-    // URLSearchParams is a browser API and is not available in GJS.
-    const encode = value => encodeURIComponent(String(value)).replace(/%20/g, '+');
-    const body = Object.entries(params)
-        .map(([key, value]) => `${encode(key)}=${encode(value)}`)
-        .join('&');
-    return request({method: 'POST', url, headers, body,
-        contentType: 'application/x-www-form-urlencoded'}).then(r => {
-        if (r.status < 200 || r.status >= 300)
-            throw new Error(`HTTP ${r.status} for ${url}`);
-        return JSON.parse(r.text);
     });
 }

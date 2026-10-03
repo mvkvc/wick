@@ -1,34 +1,27 @@
-// Provider base + registry. Each provider module exports an object shaped:
-//   { id, name, color, source, fetch(ctx) -> Usage }
-// `ctx` gives the provider read access to settings + secrets + settings values
-// it needs (host, workspace id). The registry keeps a stable declaration order
-// for first-run defaults and UI fallbacks.
+// Provider registry — thin GJS shim over the shared provider core
+// (shared/providers-core.js, generated into src/providers-core.js by the
+// justfile `core` recipe: the same file plus one `export default` line; it
+// is the single source of truth for every provider's endpoints, parsing and
+// credential handling). Pure JS — safe to import from the prefs process.
+//
+// The extension attaches the transport per fetch: the core calls ctx.request,
+// which extension.js supplies from src/http.js (libsoup 3).
+import wickProvidersCore from '../providers-core.js';
 
-export const SOURCES = {
-    API: 'api',
-    UNOFFICIAL: 'unofficial',
-    SCRAPED: 'scraped',
-};
+const core = wickProvidersCore();
 
-// Declaration order = default order for new installs and for the prefs list.
-const REGISTRY = [];
-
-export function register(provider) {
-    if (REGISTRY.some(p => p.id === provider.id))
-        return;
-    REGISTRY.push(provider);
-}
+export const KNOWN_IDS = core.KNOWN_IDS;
 
 export function allIds() {
-    return REGISTRY.map(p => p.id);
+    return core.all().map(p => p.id);
 }
 
 export function byId(id) {
-    return REGISTRY.find(p => p.id === id) ?? null;
+    return core.byId(id);
 }
 
 export function meta(id) {
-    const p = byId(id);
+    const p = core.byId(id);
     if (!p)
         return null;
     return {id: p.id, name: p.name, color: p.color, source: p.source};
@@ -37,16 +30,6 @@ export function meta(id) {
 // Resolve the effective provider order: settings value, otherwise the
 // declaration order. Unknown ids (e.g. after a provider is removed in a
 // future version) are dropped; missing known ids are appended.
-// Canonical provider ids — known to both the extension (for fetch dispatch
-// via the registry) and prefs (for the ordering UI) without importing the
-// provider modules, which would pull libsoup into the prefs process.
-export const KNOWN_IDS = ['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo'];
-
 export function resolveOrder(settingValue) {
-    const known = new Set(KNOWN_IDS);
-    const order = (settingValue ?? []).filter(id => known.has(id));
-    for (const id of KNOWN_IDS)
-        if (!order.includes(id))
-            order.push(id);
-    return order;
+    return core.resolveOrder(settingValue);
 }

@@ -5,3 +5,6 @@ gnome/schemas/*.compiled
 .direnv/
 *.pyc
 __pycache__/
+# Generated copies of the shared provider core (one source of truth in shared/)
+plasma/contents/ui/lib/providers-core.js
+gnome/src/providers-core.js

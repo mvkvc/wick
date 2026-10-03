@@ -195,6 +195,7 @@ KCM.SimpleKCM {
                             'ollama': "API key from ollama.com/settings/keys",
                             'opencode-go': "opencode-go API key (sk-…)",
                             'xiaomi-mimo': "log in at platform.xiaomimimo.com in your browser",
+                            'minimax': "API key from platform.minimax.io",
                         }[row.modelData.type] ?? ""
                     text: row.modelData.token
                     onTextEdited: page.setEntryField(row.index, "token", text)

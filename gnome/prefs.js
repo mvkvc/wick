@@ -27,6 +27,8 @@ const PROVIDERS = [
      hint: 'Run `muse login` once and Wick reuses the key from ~/.config/muse/auth.json — or paste a Meta API key (LLM|…). Requires a Muse Code subscription plan.'},
     {id: 'xiaomi-mimo', name: 'Xiaomi MiMo', secret: 'xiaomi-mimo',
      hint: 'Log in at platform.xiaomimimo.com in your browser — Wick reads the session automatically. One console serves every gateway region (cn / ams / sgp).'},
+    {id: 'minimax', name: 'MiniMax', secret: 'minimax',
+     hint: 'Paste your API key from platform.minimax.io — sent as-is to the official quota endpoint; problems surface verbatim.'},
 ];
 
 export default class WickPrefs extends ExtensionPreferences {

@@ -8,9 +8,9 @@ Two frontends, one shared set of provider endpoints:
 |---|---|
 | [`gnome/`](gnome/) | GNOME Shell extension (GJS, libsoup 3, libsecret) — Shell 45–48 |
 | [`plasma/`](plasma/) | KDE Plasma 6 widget (QML) |
-| [`shared/`](shared/) | the python provider agent (cookie discovery + usage requests), packaged into both frontends |
+| [`shared/`](shared/) | the provider core (one implementation of every provider's endpoints and parsing) and the python agent for cookie providers, packaged into both frontends |
 
-Both support **OpenAI Codex**, **SuperGrok**, **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Cursor**, **Meta Muse**, and **Xiaomi MiMo**, with per-provider enable/order controls and configurable refresh interval.
+Both support **OpenAI Codex**, **SuperGrok**, **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Cursor**, **Meta Muse**, **Xiaomi MiMo**, and **MiniMax**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup vs Qt XHR), file IO and the cookie agent through a per-fetch context.
 
 > ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the SuperGrok billing endpoint, the OpenCode Go usage endpoint, the Cursor usage endpoint, the Meta Muse usage frame, and the Xiaomi MiMo console usage endpoint use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
 
@@ -73,6 +73,14 @@ The plan is a single metered quota for the plan period — no 5-hour or weekly w
 
 All three gateway regions share this one console, so there is no region setting: `cn` / `ams` / `sgp` are inference hosts (where CLIs send model traffic), not separate accounts or storefronts.
 
+### MiniMax M Plan (official API)
+MiniMax's M Plan replaced the Token Plan on 2026-10-01 (existing auto-renewing Token Plans keep working). The quota endpoint is unchanged — the same one the MiniMax CLI uses (`GET /v1/token_plan/remains`, Bearer auth on `api.minimax.io`):
+
+1. Create an API key at https://platform.minimax.io (M Plan or legacy Token Plan).
+2. Paste it into the MiniMax row — Wick sends whatever you paste as a Bearer token and surfaces any error verbatim.
+
+The endpoint reports, per model, the remaining percent of the 5-hour rolling window and the weekly window; Wick shows the most-used model (the binding one), each with its reset time. The mainland backend (`api.minimax.cn`) is a separate account system, so mainland keys are not supported yet.
+
 ## Frontend details
 
 ### Dev environment
@@ -104,14 +112,11 @@ extension.js   lifecycle: enable/disable, periodic refresh, settings wiring
 prefs.js       GTK4/libadwaita Preferences: reorder + login + refresh interval
 src/
   indicator.js   PanelMenu.Button: stacked bars + dropdown menu
-  http.js        libsoup 3 async helpers (never blocks the Shell thread)
+  http.js        libsoup 3 transport for the provider core (never blocks the Shell thread)
   secrets.js     libsecret credential storage (GNOME Keyring)
-  auth-codex.js  reads ~/.codex/auth.json + refreshes the OAuth token
-  auth-grok.js   reads ~/.grok/auth.json + refreshes (writes the rotated token back)
-  auth-muse.js   reads the Muse Code CLI's key from ~/.config/muse/auth.json
   provider-agent.js  spawns the shared/ provider agent for MiMo & Cursor
-  model.js       normalized usage shape
-  providers/     one module per provider (see layout comment in base.js)
+  providers-core.js  generated ESM copy of shared/providers-core.js (gitignored)
+  providers/base.js  registry shim over the core (safe for the prefs process)
 ```
 
 ### KDE Plasma 6 (`plasma/`)
@@ -123,7 +128,7 @@ just plasma lint       # parse-checks every QML file
 just plasma test       # headless provider/model smoke tests
 ```
 
-Then right-click the panel → **Add Widgets** → search for **Wick**. Click the gear icon in the popup (or the empty-state icon on the panel) to open the settings dialog: refresh interval, Z.ai host, and one row per provider with enable / credential / up-down ordering.
+Then right-click the panel → **Add Widgets** → search for **Wick**. Click the gear icon in the popup (or the empty-state icon on the panel) to open the settings dialog: refresh interval and one row per provider (start empty; add the ones you use) with credential and up-down ordering.
 
 Notes:
 
@@ -142,8 +147,9 @@ contents/
   ui/main.qml          PlasmoidItem: refresh loop, config wiring
   ui/CompactBars.qml   panel bars
   ui/FullPanel.qml     popup detail
-  ui/lib/              HTTP + auth-file helpers, usage model, 8 providers
-                       (browser-providers.py is copied in from shared/ at install)
+  ui/lib/              HTTP transport + the Providers shim over the shared core
+                       (providers-core.js and browser-providers.py are copied in
+                       from shared/ at install/test time)
   tests/               qmltestrunner smoke tests + provider-agent fixture test
 ```
 

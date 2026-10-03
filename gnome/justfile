@@ -4,10 +4,16 @@ files := "extension.js prefs.js metadata.json stylesheet.css src schemas"
 default:
     @just --list
 
-# Compile the settings schema and build the installable zip. The cookie-
-# provider agent has one source of truth in shared/ — it is copied in for
+# Generate the ESM copy of the shared provider core (single source of truth
+# in ../shared/): the same file plus one export line. Gitignored — always
+# regenerated from shared/. The cookie-provider agent is also copied in at
 # packaging and removed again so the tree stays clean.
-zip:
+core:
+    cp ../shared/providers-core.js src/providers-core.js
+    printf '\nexport default wickProvidersCore;\n' >> src/providers-core.js
+
+# Compile the settings schema and build the installable zip.
+zip: core
     glib-compile-schemas schemas/
     cp ../shared/browser-providers.py src/
     rm -f {{uuid}}.zip
@@ -23,13 +29,13 @@ enable:
 disable:
     gnome-extensions disable {{uuid}}
 
-prefs:
+prefs: core
     gnome-extensions prefs {{uuid}}
 
 clean:
-    rm -f {{uuid}}.zip schemas/gschemas.compiled
+    rm -f {{uuid}}.zip schemas/gschemas.compiled src/providers-core.js
 
 # Throwaway nested GNOME Shell for fast iteration. Needs a gnome-shell binary
 # on PATH — on a Plasma-only machine this target stays out of the dev shell.
-nested:
+nested: core
     dbus-run-session -- gnome-shell --nested --wayland

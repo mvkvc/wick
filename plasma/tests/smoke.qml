@@ -1,15 +1,14 @@
 import QtQuick
 import QtTest
 import "../contents/ui/lib/Providers.js" as Providers
-import "../contents/ui/lib/Model.js" as Model
-import "../contents/ui/lib/provider-opencode-go.js" as OpenCode
-import "../contents/ui/lib/ProviderAgent.js" as Agent
+import "../contents/ui/lib/providers-core.js" as Core
 
 TestCase {
     name: "Wick"
     // No auth files (readFile -> ""), no secrets, and the agent answering a
     // clean provider-level error: every provider must surface an errorUsage
-    // and no provider may crash.
+    // and no provider may crash. The Providers shim injects the transport
+    // (request) itself; the error paths below never reach a network call.
     readonly property var ctx: ({
         home: "/nonexistent-wick-home",
         secrets: {},
@@ -28,38 +27,74 @@ TestCase {
         const order = Providers.resolveOrder(["cursor", "bogus-id"]);
         verify(order.includes("cursor"));
         verify(!order.includes("bogus-id"));
-        compare(order.length, 8);
+        compare(order.length, 9);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
+        verify(Providers.KNOWN_IDS.includes("minimax"));
     }
 
     function test_model() {
-        const w = Model.window(1, 2, 50, "2026-01-01T00:00:00Z", "5h");
+        const M = Core.wickProvidersCore().model;
+        const w = M.window(1, 2, 50, "2026-01-01T00:00:00Z", "5h");
         compare(w.percent, 50);
         verify(w.used === 1 && w.limit === 2 && w.unit === "tokens");
-        const u = Model.usage({id: "x", name: "X", color: "#fff", source: "api", weekly: w});
-        console.log("model usage object:", JSON.stringify(u));
+        const u = M.usage({id: "x", name: "X", color: "#fff", source: "api", weekly: w});
         verify(u.windows.current === null, "current should default to null, got " + u.windows.current);
         verify(u.windows.monthly === null && u.error === null);
         verify(u.windows.weekly.percent === 50);
-        const e = Model.errorUsage({id: "x", name: "X", color: "#fff", source: "api", message: "boom"});
+        const e = M.errorUsage({id: "x", name: "X", color: "#fff", source: "api", message: "boom"});
         compare(e.error, "boom");
         verify(e.windows.current === null);
     }
 
     function test_parsers() {
+        const T = Core.wickProvidersCore().testables;
         // OpenCode: old dashboard cookie is rejected with guidance
         verify((function() {
-            try { OpenCode.normalizeKey("Fe26.2**junk"); return false; }
+            try { T.normalizeOpencodeKey("Fe26.2**junk"); return false; }
             catch (e) { return String(e).includes("sk-"); }
+        })());
+
+        // MiniMax: real token_plan/remains payload (per-model rows; percents
+        // are REMAINING quota; weekly status 0 = no weekly limit). The window
+        // shows the most-used model: general 98 remaining -> 2% used, weekly
+        // 67 -> 33% used (video is untouched and must not be picked).
+        const sample = {
+            base_resp: {status_code: 0, status_msg: "success"},
+            model_remains: [
+                {model_name: "general", current_interval_remaining_percent: 98,
+                 end_time: 1781852400000, current_weekly_status: 1,
+                 current_weekly_remaining_percent: 67, weekly_end_time: 1782057600000},
+                {model_name: "video", current_interval_remaining_percent: 100,
+                 end_time: 1781884800000, current_weekly_status: 1,
+                 current_weekly_remaining_percent: 100, weekly_end_time: 1782057600000},
+            ],
+        };
+        const wins = T.parseTokenPlanRemains(sample);
+        compare(wins.current.percent, 2);
+        compare(wins.current.resetsAt, "2026-06-19T07:00:00.000Z");
+        compare(wins.weekly.percent, 33);
+
+        // Inactive weekly (status 0) must be dropped, not shown as 100% used.
+        const noWeekly = T.parseTokenPlanRemains({base_resp: {status_code: 0}, model_remains: [
+            {model_name: "general", current_interval_remaining_percent: 80,
+             current_weekly_status: 0, current_weekly_remaining_percent: 0}]});
+        compare(noWeekly.current.percent, 20);
+        verify(noWeekly.weekly === null);
+
+        // Auth errors surface verbatim, not as shape errors.
+        verify((function() {
+            try { T.parseTokenPlanRemains({base_resp: {status_code: 1004}}); return false; }
+            catch (e) { return String(e).includes("1004"); }
         })());
     }
 
     // ---------- provider-agent output protocol (MiMo/Cursor) ----------
 
     function test_agentLines() {
+        const core = Core.wickProvidersCore();
         const meta = {id: 'xiaomi-mimo', name: 'Xiaomi MiMo', color: '#ff6900', source: 'unofficial'};
         // JSON usage answer hydrates through Model.
-        const ok = Agent.fromAgentLine(
+        const ok = core.fromAgentLine(
             '{"id":"xiaomi-mimo","plan":"Pro","current":{"used":25,"limit":100,"percent":25,"resetsAt":"2026-06-27T23:59:59+00:00","label":"Token Plan"}}',
             meta);
         verify(ok.error === null && ok.windows.current !== null);
@@ -67,14 +102,14 @@ TestCase {
         compare(ok.windows.current.label, "Token Plan");
         compare(ok.plan, "Pro");
         // Provider-level error answer → errorUsage, no windows.
-        const err = Agent.fromAgentLine('{"error":"Session expired — log in again."}', meta);
+        const err = core.fromAgentLine('{"error":"Session expired — log in again."}', meta);
         verify(err.error !== null && err.windows.current === null);
         // Transport failure line (from the main.qml wrapper) → errorUsage.
-        const transport = Agent.fromAgentLine(
+        const transport = core.fromAgentLine(
             'error: provider agent exited with code 127: python3: command not found', meta);
         verify(String(transport.error).includes('command not found'));
         // Silence (python3 missing) carries the fix in the message.
-        const silent = Agent.fromAgentLine('', meta);
+        const silent = core.fromAgentLine('', meta);
         verify(String(silent.error).includes('python3'));
     }
 
@@ -93,7 +128,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 8);
+        compare(fetchResults.length, 9);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");
