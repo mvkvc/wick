@@ -95,6 +95,24 @@ function wickProvidersCore() {
         return ctx.request({method: 'POST', url: url, headers: headers || {}, body: body});
     }
 
+    // GET expecting a JSON document, surfacing the body's own error message
+    // on non-200 (the OpenAI-style {"error": {"message": …}} envelope the
+    // bearer-token quota APIs use). A non-JSON error body still reports the
+    // status and URL, never a bare "no answer".
+    function apiJson(ctx, url, headers) {
+        return ctx.request({method: 'GET', url: url, headers: headers || {}})
+            .then(function(r) {
+                if (r.status === 200)
+                    return JSON.parse(r.text);
+                var detail = '';
+                try {
+                    detail = JSON.parse(r.text)?.error?.message ?? '';
+                } catch (e) {}
+                throw new Error('HTTP ' + r.status + ' for ' + url +
+                    (detail ? ': ' + detail : ''));
+            });
+    }
+
     // Form-encoded POST — used by OAuth token endpoints (e.g. auth.x.ai) that
     // reject JSON bodies with HTTP 415.
     function postForm(ctx, url, params, headers) {
@@ -996,6 +1014,99 @@ function wickProvidersCore() {
         });
     }
 
+    // --- DeepSeek ---------------------------------------------------------------------------
+    // Account balance via the official user endpoint: GET /user/balance with
+    // Bearer auth on api.deepseek.com (api-docs.deepseek.com, "Get User
+    // Balance"). DeepSeek exposes no spend/usage endpoint at all — the API
+    // never says how much the account started with — so the window carries
+    // the remaining amount in its label and deliberately no percent: any
+    // "used" number would have to be faked. Official API.
+    //
+    // Documented response shape:
+    //   { is_available: true,
+    //     balance_infos: [
+    //       { currency: 'CNY', total_balance: '110.00',
+    //         granted_balance: '10.00', topped_up_balance: '100.00' } ] }
+    //
+    // The amounts are decimal STRINGS. balance_infos is an array (CNY | USD,
+    // one entry per currency — the first entry wins).
+
+    var DEEPSEEK_META = {id: 'deepseek', name: 'DeepSeek', color: '#4d6bfe', source: 'api'};
+    var DEEPSEEK_URL = 'https://api.deepseek.com/user/balance';
+
+    function moneyText(amount, currency) {
+        var cur = String(currency ?? '').trim();
+        if (cur === 'CNY')
+            return '¥' + amount;
+        if (cur === 'USD')
+            return '$' + amount;
+        return cur ? amount + ' ' + cur : amount;
+    }
+
+    // Settings numbers arrive as strings (plasma entry fields) or gdoubles;
+    // anything that is not a positive finite number reads as "off".
+    function positiveNumber(value) {
+        var n = Number(String(value ?? '').trim());
+        return Number.isFinite(n) && n > 0 ? n : null;
+    }
+
+    // A balance-only provider has no spend endpoint — the API never reveals
+    // a starting balance — so the bar is drawn against a user-set target:
+    // the balance is read as draining from the target down to zero, and the
+    // window shows the drained share. The label spells out both numbers so
+    // the percent is never the only story. No target → no percent,
+    // balance-only row.
+    function balanceUsage(meta, balance, currency, target) {
+        var finite = Number.isFinite(balance);
+        var label = 'Balance ' + (finite ? moneyText(balance.toFixed(2), currency) : '—');
+        var percent = null;
+        if (target != null && finite) {
+            // Two-decimal rounding: float dust (1 - 35/50 is not exactly
+            // 0.3) must not leak into the bar, and 99.996% must not round
+            // up into the >= 100 "blocked" test while balance remains.
+            // Clamped: an overfunded balance reads as "nothing drained".
+            percent = Math.max(0, Math.min(100,
+                Math.round((1 - balance / target) * 10000) / 100));
+            label += ' · target ' + moneyText(target.toFixed(2), currency);
+        }
+        return usage({
+            id: meta.id,
+            name: meta.name,
+            color: meta.color,
+            source: meta.source,
+            monthly: window(null, null, percent, null, label),
+        });
+    }
+
+    // {balance, currency} from a parsed /user/balance body.
+    function parseUserBalance(resp) {
+        var infos = resp?.balance_infos;
+        if (!Array.isArray(infos) || infos.length === 0)
+            throw new Error('Unexpected DeepSeek response shape (keys: ' +
+                Object.keys(resp ?? {}).join(',') + ')');
+        var balance = Number(infos[0]?.total_balance);
+        if (!Number.isFinite(balance))
+            throw new Error('DeepSeek balance carried no usable number (' +
+                JSON.stringify(infos[0]?.total_balance) + ')');
+        return {balance: balance, currency: String(infos[0]?.currency ?? '')};
+    }
+
+    function deepseekFetch(ctx) {
+        var key = String(ctx.secrets?.deepseek ?? '').trim();
+        if (!key)
+            return Promise.reject(new Error(
+                'No DeepSeek key: paste your API key from platform.deepseek.com in Wick settings.'));
+
+        return apiJson(ctx, DEEPSEEK_URL, {
+            Authorization: 'Bearer ' + key,
+            Accept: 'application/json',
+        }).then(function(resp) {
+            var parsed = parseUserBalance(resp);
+            return balanceUsage(DEEPSEEK_META, parsed.balance, parsed.currency,
+                positiveNumber(ctx.settings?.target));
+        });
+    }
+
     // --- registry ---------------------------------------------------------------------------------
 
     // Each provider: fetch(ctx) -> Promise<Usage> that never rejects — the
@@ -1029,6 +1140,7 @@ function wickProvidersCore() {
         guarded(MUSE_META, museFetch),
         guarded(MIMO_META, mimoFetch),
         guarded(MINIMAX_META, minimaxFetch),
+        guarded(DEEPSEEK_META, deepseekFetch),
     ];
 
     // Declaration order = default order for new installs and for the settings list.
@@ -1068,6 +1180,8 @@ function wickProvidersCore() {
         testables: {
             normalizeOpencodeKey: normalizeOpencodeKey,
             parseTokenPlanRemains: parseTokenPlanRemains,
+            parseUserBalance: parseUserBalance,
+            balanceUsage: balanceUsage,
         },
     };
 }

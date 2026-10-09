@@ -27,9 +27,10 @@ TestCase {
         const order = Providers.resolveOrder(["cursor", "bogus-id"]);
         verify(order.includes("cursor"));
         verify(!order.includes("bogus-id"));
-        compare(order.length, 9);
+        compare(order.length, 10);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
+        verify(Providers.KNOWN_IDS.includes("deepseek"));
     }
 
     function test_model() {
@@ -86,6 +87,41 @@ TestCase {
             try { T.parseTokenPlanRemains({base_resp: {status_code: 1004}}); return false; }
             catch (e) { return String(e).includes("1004"); }
         })());
+
+        // DeepSeek: documented /user/balance shape — the amounts are decimal
+        // STRINGS; the first balance_infos entry wins.
+        const ds = T.parseUserBalance({
+            is_available: true,
+            balance_infos: [{currency: "CNY", total_balance: "110.00",
+                             granted_balance: "10.00", topped_up_balance: "100.00"}],
+        });
+        compare(ds.balance, 110);
+        compare(ds.currency, "CNY");
+        const dsUsd = T.parseUserBalance({
+            balance_infos: [{currency: "USD", total_balance: "7.50"}]});
+        compare(dsUsd.balance, 7.5);
+        verify((function() {
+            try { T.parseUserBalance({is_available: true}); return false; }
+            catch (e) { return String(e).includes("shape"); }
+        })());
+        verify((function() {
+            try { T.parseUserBalance({balance_infos: [{currency: "CNY"}]}); return false; }
+            catch (e) { return String(e).includes("number"); }
+        })());
+
+        // Balance target: the bar shows the drained share of the target
+        // (balance at target = 0%, 0 left = 100%, overfunded clamps to 0).
+        const meta = {id: "x", name: "X", color: "#fff", source: "api"};
+        const bu = T.balanceUsage(meta, 35, "CNY", 50);
+        compare(bu.windows.monthly.percent, 30);
+        compare(bu.windows.monthly.label, "Balance ¥35.00 · target ¥50.00");
+        compare(T.balanceUsage(meta, 0, "CNY", 50).windows.monthly.percent, 100);
+        compare(T.balanceUsage(meta, 60, "CNY", 50).windows.monthly.percent, 0);
+        // Sub-percent balance stays under the blocked threshold.
+        verify(T.balanceUsage(meta, 0.15, "USD", 500).windows.monthly.percent < 100);
+        const noTarget = T.balanceUsage(meta, 35, "CNY", null);
+        verify(noTarget.windows.monthly.percent === null);
+        compare(noTarget.windows.monthly.label, "Balance ¥35.00");
     }
 
     // ---------- provider-agent output protocol (MiMo/Cursor) ----------
@@ -128,7 +164,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 9);
+        compare(fetchResults.length, 10);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");

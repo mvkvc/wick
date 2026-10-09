@@ -8,7 +8,8 @@
 
     <!-- The configured provider entries, top-to-bottom as shown in the panel.
          Each string is one JSON object: {"type": "<provider id>",
-         "token": "<credential or empty>", "label": "<optional display name>"}
+         "token": "<credential or empty>", "label": "<optional display name>",
+         "target": "<optional balance target for DeepSeek>"}
          — the widget starts empty and rows are added in the settings dialog.
          Multiple entries may share a type (e.g. two Z.ai plans with
          different tokens). -->

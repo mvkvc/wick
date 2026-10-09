@@ -163,8 +163,8 @@ PlasmoidItem {
     }
 
     // The configured entries, in panel order. Each config string is a JSON
-    // object {type, token, label}; unknown types (e.g. after a provider is
-    // dropped in a future version) and malformed rows are skipped.
+    // object {type, token, label, target}; unknown types (e.g. after a
+    // provider is dropped in a future version) and malformed rows are skipped.
     function activeEntries() {
         const entries = [];
         for (const s of (Plasmoid.configuration.providerEntries ?? [])) {
@@ -172,7 +172,8 @@ PlasmoidItem {
             try { o = JSON.parse(s); } catch (e) {}
             if (o && typeof o.type === "string" && Providers.byId(o.type))
                 entries.push({type: o.type, token: String(o.token ?? ""),
-                              label: String(o.label ?? "")});
+                              label: String(o.label ?? ""),
+                              target: String(o.target ?? "")});
         }
         return entries;
     }
@@ -219,7 +220,10 @@ PlasmoidItem {
             const secrets = Object.assign({}, ctx.secrets);
             if (entry.token)
                 secrets[entry.type] = entry.token;
-            return p.fetch(Object.assign({}, ctx, {secrets: secrets}));
+            // Per-entry settings: the optional balance target rides along;
+            // providers without a target ignore it.
+            return p.fetch(Object.assign({}, ctx, {secrets: secrets,
+                settings: {target: entry.target}}));
         })).then(results => {
             root.usages = results;
             root.lastUpdated = new Date();

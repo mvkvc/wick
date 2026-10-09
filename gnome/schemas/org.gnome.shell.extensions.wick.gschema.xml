@@ -12,14 +12,14 @@
 
     <!-- Ordered list of provider ids, top-to-bottom as shown in the panel -->
     <key name="provider-order" type="as">
-      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo', 'minimax']</default>
+      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo', 'minimax', 'deepseek']</default>
       <summary>Provider order</summary>
       <description>Order of providers in the bar (top to bottom). Drag to reorder in Preferences.</description>
     </key>
 
     <!-- Which providers are enabled -->
     <key name="enabled-providers" type="as">
-      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo', 'minimax']</default>
+      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo', 'minimax', 'deepseek']</default>
       <summary>Enabled providers</summary>
       <description>Which providers are active and fetched on each refresh.</description>
     </key>
@@ -33,6 +33,15 @@
       <default>'https://api.z.ai'</default>
       <summary>Z.ai host</summary>
       <description>Quota host for Z.ai / Zhipu.</description>
+    </key>
+
+    <!-- Balance target for the balance-only provider (DeepSeek): the
+         balance is read as draining from this number down to zero and the
+         bar shows the drained share. 0 = no target, no bar fill. -->
+    <key name="target-deepseek" type="d">
+      <default>0</default>
+      <summary>DeepSeek balance target</summary>
+      <description>Balance considered full; the bar shows how far it drained.</description>
     </key>
 
     <!-- Refresh interval -->

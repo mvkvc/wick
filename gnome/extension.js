@@ -32,6 +32,9 @@ function persistFile(path, contents) {
     return Promise.resolve();
 }
 
+// The balance-only provider reads its target (0 = off) into ctx.settings.
+const BALANCE_TARGET_KEYS = {deepseek: 'target-deepseek'};
+
 export default class WickExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
@@ -116,6 +119,7 @@ export default class WickExtension extends Extension {
                 'meta-muse': secrets.lookup('meta-muse'),
                 'xiaomi-mimo': secrets.lookup('xiaomi-mimo'),
                 minimax: secrets.lookup('minimax'),
+                deepseek: secrets.lookup('deepseek'),
             },
             settings: {
                 zaiHost: this._settings.get_string('zai-host'),
@@ -149,7 +153,14 @@ export default class WickExtension extends Extension {
 
         Promise.all(ids.map(id => {
             const p = byId(id);
-            return p ? p.fetch(ctx) : null;
+            if (!p)
+                return null;
+            // Balance rows get their target through ctx.settings; the other
+            // providers are fetched with the shared settings untouched.
+            const settings = Object.assign({}, ctx.settings);
+            if (BALANCE_TARGET_KEYS[id])
+                settings.target = this._settings.get_double(BALANCE_TARGET_KEYS[id]);
+            return p.fetch(Object.assign({}, ctx, {settings}));
         })).then(results => {
             // Extension may have been disabled while requests were in flight.
             if (!this._indicator)

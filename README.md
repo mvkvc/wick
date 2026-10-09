@@ -10,7 +10,7 @@ Two frontends, one shared set of provider endpoints:
 | [`plasma/`](plasma/) | KDE Plasma 6 widget (QML) |
 | [`shared/`](shared/) | the provider core (one implementation of every provider's endpoints and parsing) and the python agent for cookie providers, packaged into both frontends |
 
-Both support **OpenAI Codex**, **SuperGrok**, **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Cursor**, **Meta Muse**, **Xiaomi MiMo**, and **MiniMax**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup vs Qt XHR), file IO and the cookie agent through a per-fetch context.
+Both support **OpenAI Codex**, **SuperGrok**, **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Cursor**, **Meta Muse**, **Xiaomi MiMo**, **MiniMax**, and **DeepSeek**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup vs Qt XHR), file IO and the cookie agent through a per-fetch context.
 
 > ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the SuperGrok billing endpoint, the OpenCode Go usage endpoint, the Cursor usage endpoint, the Meta Muse usage frame, and the Xiaomi MiMo console usage endpoint use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
 
@@ -80,6 +80,14 @@ MiniMax's M Plan replaced the Token Plan on 2026-10-01 (existing auto-renewing T
 2. Paste it into the MiniMax row — Wick sends whatever you paste as a Bearer token and surfaces any error verbatim.
 
 The endpoint reports, per model, the remaining percent of the 5-hour rolling window and the weekly window; Wick shows the most-used model (the binding one), each with its reset time. The mainland backend (`api.minimax.cn`) is a separate account system, so mainland keys are not supported yet.
+
+### DeepSeek (official API)
+Wick reads the account balance via the official `GET /user/balance` endpoint on `api.deepseek.com`:
+
+1. Create an API key at https://platform.deepseek.com.
+2. Paste it into the DeepSeek row — problems surface verbatim.
+
+The row shows the remaining balance with its currency (CNY or USD), e.g. "Balance ¥110.00". DeepSeek exposes no spend or usage endpoint — the API never reveals what the account started with — so the bar is drawn against an optional **balance target** you set in settings: the balance is read as draining from that number down to zero, and the bar shows the drained share (balance at target = empty bar, balance 0 = full grey bar; the popup always spells out both numbers). With no target the row is balance-only, no percent.
 
 ## Frontend details
 
