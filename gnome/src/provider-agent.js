@@ -8,7 +8,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-// Run the agent for one provider ('mimo', 'cursor') and resolve to its raw
+// Run the agent for one provider ('mimo') and resolve to its raw
 // output (never rejects). The agent is a uv single-file script (PEP 723):
 // run via `uv run` when uv is on PATH so its cryptography/lz4 dependencies
 // are provisioned automatically, plain python3 otherwise.

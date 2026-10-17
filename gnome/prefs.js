@@ -13,10 +13,8 @@ import * as secrets from './src/secrets.js';
 const PROVIDERS = [
     {id: 'openai-codex', name: 'OpenAI Codex', secret: 'openai-codex',
      hint: 'Paste a ChatGPT access token, OR run `codex login` so Wick can reuse ~/.codex/auth.json.'},
-    {id: 'supergrok', name: 'SuperGrok', secret: 'supergrok',
+    {id: 'x', name: 'X subscription', secret: 'x',
      hint: 'Run `grok login` so Wick can reuse ~/.grok/auth.json, or paste an access token.'},
-    {id: 'cursor', name: 'Cursor', secret: 'cursor',
-     hint: 'Log in at cursor.com in your browser — Wick reads the session automatically.'},
     {id: 'zai', name: 'Z.ai / Zhipu', secret: 'zai',
      hint: 'Paste your Z.ai coding-plan token (sent as-is, no "Bearer" prefix).'},
     {id: 'ollama', name: 'Ollama Cloud', secret: 'ollama',

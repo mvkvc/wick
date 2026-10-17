@@ -10,14 +10,14 @@ Two frontends, one shared set of provider endpoints:
 | [`plasma/`](plasma/) | KDE Plasma 6 widget (QML) |
 | [`shared/`](shared/) | the provider core (one implementation of every provider's endpoints and parsing) and the python agent for cookie providers, packaged into both frontends |
 
-Both support **OpenAI Codex**, **SuperGrok**, **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Cursor**, **Meta Muse**, **Xiaomi MiMo**, **MiniMax**, and **DeepSeek**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup vs Qt XHR), file IO and the cookie agent through a per-fetch context.
+Both support **OpenAI Codex**, **X subscription** (Grok, formerly SuperGrok), **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Meta Muse**, **Xiaomi MiMo**, **MiniMax**, and **DeepSeek**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup vs Qt XHR), file IO and the cookie agent through a per-fetch context.
 
-> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the SuperGrok billing endpoint, the OpenCode Go usage endpoint, the Cursor usage endpoint, the Meta Muse usage frame, and the Xiaomi MiMo console usage endpoint use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
+> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, and the Xiaomi MiMo console usage endpoint use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
 
 ## Behavior (both frontends)
 
 - **Bars**: each enabled provider is a thin vertical track in the panel; the fill height = your 5-hour window percent (falling back to weekly/monthly for providers without a 5h window). Bars are green below 70% and yellow at 70% and above. If any 5-hour, weekly, or monthly quota reaches 100%, the provider bar fills completely and turns grey until that quota resets.
-- **Click**: popup shows the 5h / weekly / monthly percent per provider, each with the provider's own label (e.g. Cursor's billing-cycle or Ollama's session window), plus a Refresh-now action. Until anything is configured, clicking the panel icon opens the settings dialog directly.
+- **Click**: popup shows the 5h / weekly / monthly percent per provider, each with the provider's own label (e.g. MiMo's plan-period or Ollama's session window), plus a Refresh-now action. Until anything is configured, clicking the panel icon opens the settings dialog directly.
 - **Refresh**: every 5 minutes by default (configurable: 1m / 5m / 10m / 15m / 30m / 1h).
 - **Reorder**: per-provider up/down controls in the settings dialog; the panel reflects the new order immediately.
 
@@ -45,12 +45,9 @@ Caps shown: 5h = $12, weekly = $30, monthly = $60 (dollar-equivalent usage).
 
 > Before Sep 2026 this provider scraped the workspace dashboard with the browser `auth` cookie; the site redesign moved login to auth.opencode.ai and broke that, so it now uses the endpoint above.
 
-### Cursor (unofficial)
-Cursor has no public usage API, so Wick calls the same internal endpoint the settings dashboard uses (`cursor.com/api/usage-summary`) with the browser session cookie. Log in at https://cursor.com in your browser — that's it: the bundled python agent reads the `WorkosCursorSessionToken` session itself and fetches the usage (memory-only, fresh every refresh; log in again when the session expires). A value pasted into the Cursor row in settings still overrides the browser session.
+### X subscription (unofficial)
+The plan used to be called SuperGrok; x.ai folded it into X, so that's what Wick shows it as now — the config id is `x`, and stored `supergrok` ids in existing settings keep resolving to the same row. The billing surface and login flow are unchanged:
 
-Usage is the billing-cycle included percent (`individualUsage.plan.totalPercentUsed`). Cursor has no 5h or weekly window.
-
-### SuperGrok (unofficial)
 Easiest: run `grok login` once — Wick reuses the CLI's own OAuth token at `~/.grok/auth.json`, no paste needed. Alternatively, paste an x.ai access token.
 
 Data comes from the `cli-chat-proxy.grok.com/v1/billing?format=credits` endpoint the grok CLI uses: the shared weekly usage-pool percent shown in grok.com → Settings → Usage, plus its reset time. There is no separate 5-hour or monthly window. Note: x.ai rotates the refresh token on every exchange, so Wick writes the rotated token back to `~/.grok/auth.json` after refreshing (the race window with the CLI is tiny — Wick only refreshes when the token is expired and the CLI refreshes on its own use).
@@ -63,7 +60,7 @@ Meta exposes no usage API — the CLI receives usage **in-band**, as a `response
 ### Xiaomi MiMo Token Plan (unofficial)
 Xiaomi sells the MiMo Token Plan on platform.xiaomimimo.com, but quota is only exposed through the console's own account routes — the plan's API key reaches just the inference gateways (`token-plan-cn/ams/sgp.xiaomimimo.com`), which have no quota surface (tested with a real key: the console still answers 401). So Wick uses the web session — and it harvests that session itself:
 
-1. Log in at https://platform.xiaomimimo.com in your browser — that's it. The bundled python agent (`shared/browser-providers.py`, copied into the widget at install time) finds the session cookies in the browser profile and fetches the usage itself, in memory only, fresh on every refresh. Firefox keeps session-scoped cookies out of `cookies.sqlite` entirely — the agent also reads the session store (`recovery.jsonlz4`), which is where live console sessions actually live, so it works while the browser is running. Brave/Chromium cookie values are AES-encrypted — the agent reads the keyring secret via KWallet and handles both the classic PBKDF2/AES-CBC scheme and the SHA256-domain-prefix integrity layer of Chromium ≥131. Runs via `uv` (single-file script, PEP 723 — dependencies are provisioned automatically); plain `python3` works too when `cryptography` and `lz4` are importable.
+1. Log in at https://platform.xiaomimimo.com in your browser — that's it. The bundled python agent (`shared/browser-providers.py`, copied into the widget at install time) finds the session cookies in the browser profile and fetches the usage itself, in memory only, fresh on every refresh. Brave/Chromium cookie values are AES-encrypted — the agent reads the keyring secret via KWallet and handles both the classic PBKDF2/AES-CBC scheme and the SHA256-domain-prefix integrity layer of Chromium ≥131. Runs via `uv` (single-file script, PEP 723 — dependencies are provisioned automatically); plain `python3` works too when `cryptography` is importable.
 2. When the session dies, log in again in your browser; the next refresh picks up the new cookie automatically.
 3. A `Cookie:` header pasted into the Xiaomi MiMo row still wins over the browser session.
 
@@ -122,7 +119,7 @@ src/
   indicator.js   PanelMenu.Button: stacked bars + dropdown menu
   http.js        libsoup 3 transport for the provider core (never blocks the Shell thread)
   secrets.js     libsecret credential storage (GNOME Keyring)
-  provider-agent.js  spawns the shared/ provider agent for MiMo & Cursor
+  provider-agent.js  spawns the shared/ provider agent for MiMo
   providers-core.js  generated ESM copy of shared/providers-core.js (gitignored)
   providers/base.js  registry shim over the core (safe for the prefs process)
 ```
@@ -141,8 +138,8 @@ Then right-click the panel → **Add Widgets** → search for **Wick**. Click th
 Notes:
 
 - **Requirement**: Plasma 6 keeps the QML dataengine API (auth-file reads, Grok token write-back) only in the compat package — make sure `kdePackages.plasma5support` is in `environment.systemPackages` so plasmashell can import `org.kde.plasma.plasma5support`. Without it the widget fails to load with `PlasmaCore.DataSource is not a type`-style errors.
-- **Requirement**: the MiMo and Cursor providers shell out to the shared agent (`shared/browser-providers.py`, a uv single-file script — put `uv` on PATH, or python3 with `cryptography` + `lz4` importable); it does the cookie discovery and the usage requests, since Qt's XHR cannot send Cookie headers.
-- **Credentials**: Codex / SuperGrok / Meta Muse reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
+- **Requirement**: the MiMo provider shells out to the shared agent (`shared/browser-providers.py`, a uv single-file script — put `uv` on PATH, or python3 with `cryptography` importable); it does the cookie discovery and the usage requests, since Qt's XHR cannot send Cookie headers.
+- **Credentials**: Codex / Grok / Meta Muse reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
 - Grok's rotated refresh token is written back to `~/.grok/auth.json` by shelling out once per refresh (base64 round-trip through the executable data engine).
 - Each refresh logs one summary line to the journal (`journalctl --user -u plasma-plasmashell | grep 'wick:'`) — per-provider percents or errors; the only debug surface a plasmoid has.
 - Layout:
@@ -163,5 +160,5 @@ contents/
 
 ## Known limitations
 
-- The Codex endpoint, the SuperGrok billing endpoint, the OpenCode Go usage endpoint, the Cursor usage endpoint, the Meta Muse usage frame, and the Xiaomi MiMo console usage endpoint are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.
-- MiMo and Cursor run the shared python agent and keep everything it touches (session cookie, usage JSON) in memory only — a browser login never lands in the plasmoid's plain-text config. Firefox-family and Brave stores are read today; the agent's per-browser adapters make other Chromium-family browsers a contained follow-up.
+- The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, and the Xiaomi MiMo console usage endpoint are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.
+- The MiMo provider runs the shared python agent and keeps everything it touches (session cookie, usage JSON) in memory only — a browser login never lands in the plasmoid's plain-text config. Firefox-family and Brave stores are read today; the agent's per-browser adapters make other Chromium-family browsers a contained follow-up.

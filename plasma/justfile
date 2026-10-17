@@ -45,10 +45,8 @@ test-qml:
     rm contents/ui/lib/providers-core.js
 
 # The cookie-provider agent: WAL-rotated token wins with the sidecar
-# present, pre-rotation token without it; the cursor provider reads its
-# session-scoped cookie from the session store part of the same fixture;
-# the Brave fixture proves the v10 PBKDF2/CBC path against real chromium
-# ciphertext.
+# present, pre-rotation token without it; the Brave fixture proves the v10
+# PBKDF2/CBC path against real chromium ciphertext.
 test-cookies:
     #!/usr/bin/env bash
     set -e
@@ -57,14 +55,12 @@ test-cookies:
     expected_wal='api-platform_serviceToken=v2:ROTATED-token; userId=85292579; api-platform_ph=ph-fixture; api-platform_slh=slh-ünïcode'
     expected_main="${expected_wal/ROTATED/FIXTURE}"
     test "$($agent --profile $profile --provider mimo --cookie-only)" = "$expected_wal"
-    test "$($agent --profile $profile --provider cursor --cookie-only)" = 'WorkosCursorSessionToken=wst-fixture-7788'
     tmp=$(mktemp -d)
     cp -r $profile "$tmp/profile"
-    rm "$tmp/profile/cookies.sqlite-wal" "$tmp/profile/sessionstore-backups/recovery.jsonlz4"
+    rm "$tmp/profile/cookies.sqlite-wal"
     test "$($agent --profile "$tmp/profile" --provider mimo --cookie-only)" = "$expected_main"
     brave='api-platform_serviceToken=brave-mimo-token; userId=85292579; api-platform_ph=brave-ph; api-platform_slh=brave-slh'
     test "$($agent --profile tests/fixtures/profile-brave --provider mimo --cookie-only)" = "$brave"
-    test "$($agent --profile tests/fixtures/profile-brave --provider cursor --cookie-only)" = 'WorkosCursorSessionToken=brave-cursor-token'
     # Pasted credentials win over the browser and get normalized.
     test "$($agent --provider mimo --cookie-only --cookie 'Cookie: foo=1; api-platform_serviceToken=pasted; userId=42; api-platform_serviceToken=dup')" \
         = 'api-platform_serviceToken=pasted; userId=42'

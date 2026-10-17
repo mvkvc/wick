@@ -92,13 +92,13 @@ PlasmoidItem {
         return runCommand("sh -c 'cat " + shellQuote(path) + " 2>/dev/null'");
     }
 
-    // Cookie-based providers (MiMo, Cursor) are fully served by the bundled
+    // Cookie-based providers (MiMo) are fully served by the bundled
     // python agent — cookie discovery AND the usage requests (Qt's XHR
     // refuses to send Cookie headers, so the widget could not make these
     // calls itself). resolvedUrl locates the script inside this plasmoid
     // package regardless of install root. The agent is a uv single-file
     // script (PEP 723): run via `uv run` when uv is on PATH so its
-    // cryptography/lz4 dependencies are provisioned automatically, plain
+    // cryptography dependency is provisioned automatically, plain
     // python3 otherwise. Failures surface verbatim: the wrapper folds the
     // exit code and stderr into the one-line protocol, so a missing uv or a
     // crash is reported, never swallowed as silence (the executable engine
@@ -187,15 +187,14 @@ PlasmoidItem {
             return;
         const legacyTokens = {
             'openai-codex': cfg.tokenOpenaiCodex,
-            supergrok: cfg.tokenSupergrok,
-            cursor: cfg.tokenCursor,
+            x: cfg.tokenSupergrok,
             zai: cfg.tokenZai,
             ollama: cfg.tokenOllama,
             'opencode-go': cfg.tokenOpencodeGo,
             'meta-muse': cfg.tokenMetaMuse,
             'xiaomi-mimo': cfg.tokenXiaomiMimo,
         };
-        const enabled = new Set(cfg.enabledProviders ?? []);
+        const enabled = new Set((cfg.enabledProviders ?? []).map(Providers.normalizeId));
         const entries = Providers.resolveOrder(cfg.providerOrder ?? [])
             .filter(id => enabled.has(id))
             .map(id => JSON.stringify({type: id, token: legacyTokens[id] ?? "", label: ""}));

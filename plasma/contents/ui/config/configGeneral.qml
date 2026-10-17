@@ -26,7 +26,7 @@ KCM.SimpleKCM {
 
     readonly property var providerMeta: Providers.all().map(p => ({
         id: p.id, name: p.name, source: p.source,
-        optional: p.id === 'openai-codex' || p.id === 'supergrok' || p.id === 'meta-muse',
+        optional: p.id === 'openai-codex' || p.id === 'x' || p.id === 'meta-muse',
         // Balance-only rows: an optional target turns the balance into a
         // draining bar (balance at target = empty, 0 = full grey).
         hasTarget: p.id === 'deepseek',
@@ -131,7 +131,7 @@ KCM.SimpleKCM {
             text: "Providers — start empty: add the ones you use, log in, and " +
                   "order with the arrows. The same provider can be added more " +
                   "than once (e.g. two Z.ai plans); give each a label to tell " +
-                  "them apart. Codex / SuperGrok / Muse prefer the CLI's own " +
+                  "them apart. Codex / Grok / Muse prefer the CLI's own " +
                   "login file; the field is a fallback."
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
@@ -194,7 +194,6 @@ KCM.SimpleKCM {
                     placeholderText: row.meta.optional
                         ? "optional — uses the CLI login"
                         : {
-                            'cursor': "log in at cursor.com in your browser",
                             'zai': "coding-plan token",
                             'ollama': "API key from ollama.com/settings/keys",
                             'opencode-go': "opencode-go API key (sk-…)",

@@ -210,7 +210,7 @@ function wickProvidersCore() {
         });
     }
 
-    // --- SuperGrok ---
+    // --- Grok (X subscription) ---
 
     function grokAccount(ctx) {
         return readJsonFile(ctx, GROK_PATH).then(function(auth) {
@@ -304,7 +304,7 @@ function wickProvidersCore() {
         });
     }
 
-    // --- python cookie agent (MiMo, Cursor) -------------------------------------
+    // --- python cookie agent (MiMo) ---------------------------------------------
 
     // Bridge to the shared python provider agent (browser-providers.py): the
     // agent finds the browser session, makes the usage requests (Qt's XHR
@@ -492,8 +492,9 @@ function wickProvidersCore() {
         });
     }
 
-    // --- SuperGrok -----------------------------------------------------------------
-    // Subscription usage via the same billing surface the grok CLI uses. The
+    // --- X subscription (Grok) ------------------------------------------------------
+    // The plan is now sold as an X subscription (x.ai folded SuperGrok into X),
+    // but the billing surface is unchanged: the same one the grok CLI uses. The
     // `format=credits` variant returns the shared weekly usage pool percentage —
     // the number grok.com shows in Settings → Usage — as plain JSON.
     // Credentials: the CLI's own OAuth token from ~/.grok/auth.json (preferred,
@@ -508,7 +509,7 @@ function wickProvidersCore() {
     //       productUsage: [{product: 'GrokBuild', usagePercent: 19.0}],
     //       isUnifiedBillingUser: true, ... } }
 
-    var GROK_META = {id: 'supergrok', name: 'SuperGrok', color: '#ef4444', source: 'unofficial'};
+    var X_META = {id: 'x', name: 'X subscription', color: '#ef4444', source: 'unofficial'};
     var GROK_ENDPOINT = 'https://cli-chat-proxy.grok.com/v1/billing?format=credits';
 
     function numberValue(value) {
@@ -542,7 +543,9 @@ function wickProvidersCore() {
     }
 
     function grokFetch(ctx) {
-        var token = ctx.secrets.supergrok;
+        // The pasted-token key moved from 'supergrok' to 'x'; fall back to the
+        // old one so a stored credential survives the rename.
+        var token = ctx.secrets.x ?? ctx.secrets.supergrok;
 
         // Prefer the CLI's own (fresh) token; fall back to a user-pasted one,
         // including when a login exists but refreshing its token fails (e.g. an
@@ -568,34 +571,19 @@ function wickProvidersCore() {
             var cfg = resp?.config ?? resp;
             var percent = grokUsagePercent(cfg);
             if (percent == null)
-                throw new Error('Unexpected SuperGrok response shape (keys: ' +
+                throw new Error('Unexpected X subscription response shape (keys: ' +
                     Object.keys(resp ?? {}).join(',') + ')');
 
             return usage({
-                id: GROK_META.id,
-                name: GROK_META.name,
-                color: GROK_META.color,
-                source: GROK_META.source,
+                id: X_META.id,
+                name: X_META.name,
+                color: X_META.color,
+                source: X_META.source,
                 weekly: window(null, null, percent,
                     cfg?.currentPeriod?.end ?? cfg?.current_period?.end ??
                         cfg?.billingPeriodEnd ?? cfg?.billing_period_end ?? null, 'Weekly'),
             });
         });
-    }
-
-    // --- Cursor ---------------------------------------------------------------------
-    // All quota logic lives in the python agent (session discovery, the
-    // undocumented dashboard endpoint, retry-on-rotation); this only carries the
-    // identity and runs the agent. A pasted value wins over the browser session;
-    // without one, log in at cursor.com in your browser.
-    //
-    // UNOFFICIAL: this endpoint is undocumented and may change.
-
-    var CURSOR_META = {id: 'cursor', name: 'Cursor', color: '#00cfd6', source: 'unofficial'};
-
-    function cursorFetch(ctx) {
-        var pasted = String(ctx.secrets.cursor ?? '').trim();
-        return agentFetch(ctx, 'cursor', CURSOR_META, pasted || null);
     }
 
     // --- Z.ai / Zhipu ------------------------------------------------------------------
@@ -811,6 +799,14 @@ function wickProvidersCore() {
         return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString() : null;
     }
 
+    // Meta floors used_percent at 99 — it never reports 100, even when the
+    // window is spent: a probe small enough to fit under the remaining sliver
+    // can still come back 200. So a reported 99 IS an exhausted window and
+    // reads as a full bar, whether or not the probe was rejected.
+    function musePercent(p) {
+        return Number(p) >= 99 ? 100 : p;
+    }
+
     // Walk the SSE lines; the usage snapshot is the data payload of the
     // `response.subscription_usage` event.
     function parseSubscriptionFrame(text) {
@@ -867,7 +863,7 @@ function wickProvidersCore() {
                         source: MUSE_META.source,
                         current: window(null, null, 100, resetsAt429, '5-hour window'),
                         weekly: sub429?.weekly
-                            ? window(null, null, sub429.weekly.used_percent,
+                            ? window(null, null, musePercent(sub429.weekly.used_percent),
                                 isoFromUnix(sub429.weekly.resets_at), 'Weekly')
                             : null,
                     });
@@ -890,10 +886,10 @@ function wickProvidersCore() {
                     name: MUSE_META.name,
                     color: MUSE_META.color,
                     source: MUSE_META.source,
-                    current: window(null, null, sub.window.used_percent,
+                    current: window(null, null, musePercent(sub.window.used_percent),
                         isoFromUnix(sub.window.resets_at), hours + '-hour window'),
                     weekly: sub.weekly
-                        ? window(null, null, sub.weekly.used_percent,
+                        ? window(null, null, musePercent(sub.weekly.used_percent),
                             isoFromUnix(sub.weekly.resets_at), 'Weekly')
                         : null,
                 });
@@ -1132,8 +1128,7 @@ function wickProvidersCore() {
 
     var ALL = [
         guarded(CODEX_META, codexFetch),
-        guarded(GROK_META, grokFetch),
-        guarded(CURSOR_META, cursorFetch),
+        guarded(X_META, grokFetch),
         guarded(ZAI_META, zaiFetch),
         guarded(OLLAMA_META, ollamaFetch),
         guarded(OPENCODE_META, opencodeFetch),
@@ -1146,13 +1141,22 @@ function wickProvidersCore() {
     // Declaration order = default order for new installs and for the settings list.
     var KNOWN_IDS = ALL.map(function(p) { return p.id; });
 
+    // Stored settings that predate a rename: 'supergrok' rows keep resolving
+    // as the X subscription row.
+    var LEGACY_IDS = {supergrok: 'x'};
+
+    function normalizeId(id) {
+        return LEGACY_IDS[id] ?? id;
+    }
+
     function all() {
         return ALL;
     }
 
     function byId(id) {
         var found = null;
-        ALL.forEach(function(p) { if (p.id === id) found = p; });
+        var wanted = normalizeId(id);
+        ALL.forEach(function(p) { if (p.id === wanted) found = p; });
         return found;
     }
 
@@ -1161,7 +1165,8 @@ function wickProvidersCore() {
     // future version) are dropped; missing known ids are appended.
     function resolveOrder(settingValue) {
         var known = new Set(KNOWN_IDS);
-        var order = (settingValue ?? []).filter(function(id) { return known.has(id); });
+        var order = (settingValue ?? []).map(normalizeId)
+            .filter(function(id) { return known.has(id); });
         KNOWN_IDS.forEach(function(id) {
             if (!order.includes(id))
                 order.push(id);
@@ -1176,12 +1181,14 @@ function wickProvidersCore() {
         byId: byId,
         KNOWN_IDS: KNOWN_IDS,
         resolveOrder: resolveOrder,
+        normalizeId: normalizeId,
         // Test hooks (plasma smoke suite): parsers with verified fixtures.
         testables: {
             normalizeOpencodeKey: normalizeOpencodeKey,
             parseTokenPlanRemains: parseTokenPlanRemains,
             parseUserBalance: parseUserBalance,
             balanceUsage: balanceUsage,
+            musePercent: musePercent,
         },
     };
 }

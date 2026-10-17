@@ -24,13 +24,17 @@ TestCase {
     // ---------- synchronous helpers ----------
 
     function test_resolveOrder() {
-        const order = Providers.resolveOrder(["cursor", "bogus-id"]);
-        verify(order.includes("cursor"));
+        const order = Providers.resolveOrder(["xiaomi-mimo", "bogus-id"]);
+        verify(order.includes("xiaomi-mimo"));
         verify(!order.includes("bogus-id"));
-        compare(order.length, 10);
+        compare(order.length, 9);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
         verify(Providers.KNOWN_IDS.includes("deepseek"));
+        // Legacy id: stored 'supergrok' rows resolve as the X subscription.
+        compare(Providers.resolveOrder(["supergrok"]).length, 9);
+        verify(Providers.resolveOrder(["supergrok"]).includes("x"));
+        compare(Providers.byId("supergrok").id, "x");
     }
 
     function test_model() {
@@ -49,6 +53,10 @@ TestCase {
 
     function test_parsers() {
         const T = Core.wickProvidersCore().testables;
+        // Meta Muse: Meta floors used_percent at 99, so a 99 reads as full.
+        compare(T.musePercent(99), 100);
+        compare(T.musePercent(100), 100);
+        compare(T.musePercent(98), 98);
         // OpenCode: old dashboard cookie is rejected with guidance
         verify((function() {
             try { T.normalizeOpencodeKey("Fe26.2**junk"); return false; }
@@ -124,7 +132,7 @@ TestCase {
         compare(noTarget.windows.monthly.label, "Balance ¥35.00");
     }
 
-    // ---------- provider-agent output protocol (MiMo/Cursor) ----------
+    // ---------- provider-agent output protocol (MiMo) ----------
 
     function test_agentLines() {
         const core = Core.wickProvidersCore();
@@ -164,7 +172,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 10);
+        compare(fetchResults.length, 9);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");

@@ -39,3 +39,9 @@ var KNOWN_IDS = core.KNOWN_IDS;
 function resolveOrder(settingValue) {
     return core.resolveOrder(settingValue);
 }
+
+// Map a stored provider id through renames of removed/renamed providers
+// ('supergrok' → 'x'); anything current passes through unchanged.
+function normalizeId(id) {
+    return core.normalizeId(id);
+}

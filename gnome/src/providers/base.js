@@ -33,3 +33,9 @@ export function meta(id) {
 export function resolveOrder(settingValue) {
     return core.resolveOrder(settingValue);
 }
+
+// Map a stored provider id through the renames of removed/renamed providers
+// ('supergrok' → 'x'); anything current passes through unchanged.
+export function normalizeId(id) {
+    return core.normalizeId(id);
+}

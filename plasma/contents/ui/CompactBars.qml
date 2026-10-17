@@ -3,6 +3,7 @@
 // full grey when any window is capped. Click opens the popup; when nothing
 // is configured yet, click opens the settings dialog instead.
 import QtQuick
+import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.kirigami as Kirigami
 
@@ -12,12 +13,20 @@ MouseArea {
     property var barsModel: []
     readonly property bool isEmpty: !barsModel || barsModel.length === 0
 
+    // +4px total padding: the panel contributes 15px on its own (measured),
+    // so this lands the visual gap to the neighbouring applet at 18px.
     implicitWidth: isEmpty
         ? emptyIcon.implicitWidth + Kirigami.Units.smallSpacing * 2
-        : row.implicitWidth + Kirigami.Units.smallSpacing * 2
+        : row.implicitWidth + 4
     implicitHeight: Math.max(
         Kirigami.Units.gridUnit * 1.3,
         isEmpty ? emptyIcon.implicitHeight : row.implicitHeight) + Kirigami.Units.smallSpacing
+
+    // The panel sizes the applet cell from the compact representation's
+    // attached Layout hints, not from implicitWidth — without these the bars
+    // row stays wider than the default cell and paints over the neighbour.
+    Layout.minimumWidth: root.implicitWidth
+    Layout.preferredWidth: root.implicitWidth
 
     // Open the applet config dialog. Plasmoid.action() is not callable on the
     // runtime Applet object (TypeError every click) — internalAction is the

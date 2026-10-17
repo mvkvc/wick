@@ -179,8 +179,8 @@ function hasExhaustedWindow(windows) {
 
 function formatWindow(label, w) {
     // Prefer the provider's own label: the buckets are semantic slots (the
-    // `current` slot drives the bar), not durations — e.g. Cursor's current
-    // slot holds a monthly quota, Ollama's holds a session window.
+    // `current` slot drives the bar), not durations — e.g. MiMo's current
+    // slot holds a plan-period quota, Ollama's holds a session window.
     const name = w.label ?? {current: '5h', weekly: 'Weekly', monthly: 'Monthly'}[label];
     const pct = w.percent != null ? `${Math.round(w.percent)}%` : '—';
     return `${name}: ${pct}`;

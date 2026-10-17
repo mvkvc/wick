@@ -5,7 +5,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {Indicator} from './src/indicator.js';
-import {resolveOrder, byId} from './src/providers/base.js';
+import {resolveOrder, byId, normalizeId} from './src/providers/base.js';
 import {request} from './src/http.js';
 import {runBrowserImport} from './src/provider-agent.js';
 import * as secrets from './src/secrets.js';
@@ -39,7 +39,7 @@ export default class WickExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
         this._order = resolveOrder(this._settings.get_strv('provider-order'));
-        this._enabled = new Set(this._settings.get_strv('enabled-providers'));
+        this._enabled = new Set(this._settings.get_strv('enabled-providers').map(normalizeId));
         this._usages = new Map();   // id -> Usage
         this._lastUpdated = null;
         this._refreshing = false;
@@ -61,7 +61,7 @@ export default class WickExtension extends Extension {
             // Enable/disable change: re-render immediately, then fetch fresh
             // data in the background so a newly-enabled provider gets its bar.
             this._settings.connect('changed::enabled-providers', () => {
-                this._enabled = new Set(this._settings.get_strv('enabled-providers'));
+                this._enabled = new Set(this._settings.get_strv('enabled-providers').map(normalizeId));
                 this._render();
                 this._refresh();
             }),
@@ -114,8 +114,7 @@ export default class WickExtension extends Extension {
                 zai: secrets.lookup('zai'),
                 ollama: secrets.lookup('ollama'),
                 'opencode-go': secrets.lookup('opencode-go'),
-                supergrok: secrets.lookup('supergrok'),
-                cursor: secrets.lookup('cursor'),
+                x: secrets.lookup('x') ?? secrets.lookup('supergrok'),
                 'meta-muse': secrets.lookup('meta-muse'),
                 'xiaomi-mimo': secrets.lookup('xiaomi-mimo'),
                 minimax: secrets.lookup('minimax'),

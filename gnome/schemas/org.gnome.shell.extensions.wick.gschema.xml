@@ -12,14 +12,14 @@
 
     <!-- Ordered list of provider ids, top-to-bottom as shown in the panel -->
     <key name="provider-order" type="as">
-      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo', 'minimax', 'deepseek']</default>
+      <default>['openai-codex', 'x', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo', 'minimax', 'deepseek']</default>
       <summary>Provider order</summary>
       <description>Order of providers in the bar (top to bottom). Drag to reorder in Preferences.</description>
     </key>
 
     <!-- Which providers are enabled -->
     <key name="enabled-providers" type="as">
-      <default>['openai-codex', 'supergrok', 'cursor', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo', 'minimax', 'deepseek']</default>
+      <default>['openai-codex', 'x', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'xiaomi-mimo', 'minimax', 'deepseek']</default>
       <summary>Enabled providers</summary>
       <description>Which providers are active and fetched on each refresh.</description>
     </key>

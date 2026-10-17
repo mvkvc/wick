@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["cryptography>=42", "lz4>=4"]
+# dependencies = ["cryptography>=42"]
 # ///
 """Browser-session provider agent for Wick.
 
@@ -15,10 +15,10 @@ could never make these calls itself.
 This is the single source of truth: the plasma install and gnome zip recipes
 copy it into their packages from shared/. It is a uv single-file script
 (PEP 723): the widgets run it via `uv run`, which provisions the declared
-dependencies (cryptography for the browser cookie crypto, lz4 for Firefox's
-session store) into an on-demand environment — nothing needs to be installed
-into the system python. A plain `python3 browser-providers.py` also works
-when those two packages happen to be importable.
+dependency (cryptography for the browser cookie crypto) into an on-demand
+environment — nothing needs to be installed into the system python. A plain
+`python3 browser-providers.py` also works when that package happens to be
+importable.
 
 Usage:
   browser-providers.py --provider mimo [--cookie PASTED] [--profile DIR] [--cookie-only]
@@ -31,10 +31,8 @@ protocol; the frontends read the LAST non-empty line, tolerating tool noise):
 
 The browser scan never asks which browser: every profile root in BROWSERS is
 probed and the first one that actually holds the session answers. Firefox
-profiles merge two sources — cookies.sqlite (+WAL) for persisted cookies and
-the session store (recovery.jsonlz4, rewritten every ~15s) for session-scoped
-cookies, which Firefox never writes to cookies.sqlite at all (this is where
-live console sessions live).
+cookies come from cookies.sqlite (+WAL); Brave's are decrypted from the
+chromium cookie DB.
 
 Extending: one PROVIDERS fetch function + one entry in the SPEC table. For
 browsers beyond Firefox and Brave, one BROWSERS entry.
@@ -59,7 +57,6 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-import lz4.block
 
 TIMEOUT_S = 20
 USER_AGENT = 'Mozilla/5.0 (X11; Linux) Wick-usage-agent'
@@ -119,29 +116,6 @@ def with_store_copy(db_path):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-# Session-scoped cookies never reach cookies.sqlite — Firefox keeps them in
-# memory and mirrors them into the session store instead: recovery.jsonlz4 is
-# rewritten every ~15s while the browser runs, previous.jsonlz4 at shutdown,
-# sessionstore.jsonlz4 for a closed-clean session.
-SESSION_STORE_FILES = ('sessionstore-backups/recovery.jsonlz4',
-                       'sessionstore-backups/previous.jsonlz4',
-                       'sessionstore.jsonlz4')
-
-
-def read_mozlz4_json(path):
-    """mozLz4 = 8-byte magic + u32 uncompressed size + a raw LZ4 block."""
-    data = open(path, 'rb').read()
-    if data[:8] != b'mozLz40\0':
-        raise ValueError('not a mozLz4 file')
-    size = int.from_bytes(data[8:12], 'little')
-    return json.loads(lz4.block.decompress(data[12:], uncompressed_size=size))
-
-
-def host_matches(spec, host):
-    suffix = spec['host_like'][1:]   # '%.example.com' -> '.example.com'
-    return host in spec['hosts'] or host.endswith(suffix)
-
-
 def sqlite_rows(db_path, spec, now):
     """Persisted cookies from cookies.sqlite → (name, value, container)
     rows; None when the store is unreadable or has no cookie table."""
@@ -172,50 +146,13 @@ def sqlite_rows(db_path, spec, now):
     return [(name, value, container) for name, value, _host, container in raw]
 
 
-def session_store_rows(profile, spec, now):
-    """Session cookies for one profile from the freshest readable session
-    store file → (name, value, '') rows ('' = default container)."""
-    for rel in SESSION_STORE_FILES:
-        path = os.path.join(profile, rel)
-        if not os.path.isfile(path):
-            continue
-        try:
-            state = read_mozlz4_json(path)
-        except (OSError, ValueError, json.JSONDecodeError):
-            continue   # torn write (rewritten every ~15s) — try the next file
-        rows = []
-        for cookie in state.get('cookies') or []:
-            name = str(cookie.get('name') or '')
-            host = str(cookie.get('host') or '')
-            value = str(cookie.get('value') or '')
-            if name not in spec['names'] or not value:
-                continue
-            if not host_matches(spec, host):
-                continue
-            expiry = cookie.get('expiry')
-            if expiry and expiry <= now:
-                continue
-            rows.append((name, value, ''))
-        if rows:
-            return rows
-    return None
-
-
 def firefox_rows(profile, spec, now):
-    """Combined (name, value, container) view of one profile: session-store
-    rows first (freshest for session-scoped cookies, and dedupe in
-    build_header keeps the first hit), then persisted cookies.sqlite rows.
-    None when neither source yields anything readable."""
-    rows = []
-    session = session_store_rows(profile, spec, now)
-    if session:
-        rows.extend(session)
+    """Persisted (name, value, container) rows from one profile's
+    cookies.sqlite; None when the store is unreadable or empty."""
     db = os.path.join(profile, 'cookies.sqlite')
-    if os.path.isfile(db):
-        persisted = sqlite_rows(db, spec, now)
-        if persisted:
-            rows.extend(persisted)
-    return rows or None
+    if not os.path.isfile(db):
+        return None
+    return sqlite_rows(db, spec, now)
 
 
 # --- Brave (chromium family) -------------------------------------------------------
@@ -627,30 +564,6 @@ def mimo_fetch(spec, cookie, now):
     }
 
 
-@provider('cursor')
-def cursor_fetch(spec, cookie, now):
-    """Cursor subscription usage: the internal endpoint the dashboard uses
-    (undocumented). No 5h/weekly window — the billing-cycle percent drives
-    the bar."""
-    status, body = get_json(spec['base'] + '/api/usage-summary', cookie)
-    if status in (401, 403):
-        raise expired_error(spec)
-    if status != 200 or not isinstance(body, dict):
-        raise LookupError(f'Cursor usage request failed: HTTP {status}')
-    plan_usage = (body.get('individualUsage') or {}).get('plan') or {}
-    percent = plan_usage.get('totalPercentUsed')
-    if not isinstance(percent, (int, float)) or percent < 0:
-        raise LookupError('Unexpected Cursor response shape.')
-    membership = body.get('membershipType')
-    return {
-        'id': 'cursor',
-        'plan': membership if isinstance(membership, str) else None,
-        'current': {'used': None, 'limit': None, 'percent': percent,
-                    'resetsAt': utc_to_iso(body.get('billingCycleEnd')),
-                    'label': 'Included usage (billing cycle)'},
-    }
-
-
 # --- main --------------------------------------------------------------------------
 
 def attach_specs():
@@ -665,14 +578,6 @@ def attach_specs():
             'names': ('api-platform_serviceToken', 'userId',
                       'api-platform_ph', 'api-platform_slh'),
             'required': ('api-platform_serviceToken', 'userId'),
-        },
-        'cursor': {
-            'site': 'cursor.com',
-            'base': 'https://cursor.com',
-            'hosts': ('cursor.com', '.cursor.com'),
-            'host_like': '%.cursor.com',
-            'names': ('WorkosCursorSessionToken',),
-            'required': ('WorkosCursorSessionToken',),
         },
     }
     for pid, fn in PROVIDERS.items():

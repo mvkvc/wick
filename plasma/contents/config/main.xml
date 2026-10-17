@@ -21,10 +21,10 @@
          widget can migrate an existing install into providerEntries on
          first start; the settings dialog no longer writes them. -->
     <entry name="providerOrder" type="StringList">
-      <default>openai-codex,supergrok,cursor,zai,ollama,opencode-go,meta-muse,xiaomi-mimo</default>
+      <default>openai-codex,x,zai,ollama,opencode-go,meta-muse,xiaomi-mimo</default>
     </entry>
     <entry name="enabledProviders" type="StringList">
-      <default>openai-codex,supergrok,cursor,zai,ollama,opencode-go,meta-muse,xiaomi-mimo</default>
+      <default>openai-codex,x,zai,ollama,opencode-go,meta-muse,xiaomi-mimo</default>
     </entry>
 
     <!-- Refresh interval (seconds) -->
@@ -39,9 +39,6 @@
       <default></default>
     </entry>
     <entry name="tokenSupergrok" type="String">
-      <default></default>
-    </entry>
-    <entry name="tokenCursor" type="String">
       <default></default>
     </entry>
     <entry name="tokenZai" type="String">

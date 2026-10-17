@@ -10,10 +10,8 @@ data ever touches this; values are fake.
 Produces under tests/fixtures/:
 - profile/: Firefox. cookies.sqlite + -wal with persistent cookies
   (serviceToken=v2:FIXTURE-token plus noise rows: other domain, expired
-  token, container duplicate), a real SQLite WAL — written by a child that
-  dies before checkpointing — rotating the token to v2:ROTATED-token, and a
-  session store holding Cursor's session-scoped token (session cookies never
-  reach cookies.sqlite).
+  token, container duplicate), and a real SQLite WAL — written by a child
+  that dies before checkpointing — rotating the token to v2:ROTATED-token.
 - profile-brave/: Brave. A Cookies DB in the chromium layout whose values
   are genuinely AES-128-CBC encrypted (v10 blobs, 'peanuts' key) — proving
   the agent's PBKDF2/CBC path against real chromium ciphertext. The kwallet
@@ -25,12 +23,10 @@ Run:
 """
 
 import hashlib
-import json
 import os
 import pathlib
 import shutil
 import sqlite3
-import struct
 import subprocess
 import sys
 import tempfile
@@ -87,15 +83,6 @@ ROWS = [
      "^userContextId=3", FAR_FUTURE),
 ]
 
-# Session-scoped cookies (sessionstore-backups/recovery.jsonlz4): the Cursor
-# token lives ONLY here, plus an expired duplicate the reader must filter.
-SESSION_COOKIES = [
-    {"host": "cursor.com", "name": "WorkosCursorSessionToken",
-     "value": "wst-fixture-7788", "path": "/", "secure": True, "httponly": True},
-    {"host": ".cursor.com", "name": "WorkosCursorSessionToken",
-     "value": "wst-expired", "path": "/", "expiry": 1000},
-]
-
 
 def make_db(token: str) -> bytes:
     fd, path = tempfile.mkstemp(suffix=".sqlite")
@@ -136,37 +123,11 @@ def live_wal(db_bytes: bytes, token: str) -> bytes:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def lz4_literal_block(data: bytes) -> bytes:
-    """A valid LZ4 block that is all literals (no matches) — cheap to emit,
-    fine for fixtures."""
-    out = bytearray()
-    n = len(data)
-    if n < 15:
-        out.append(n << 4)
-    else:
-        out.append(15 << 4)
-        remaining = n - 15
-        while remaining >= 255:
-            out.append(255)
-            remaining -= 255
-        out.append(remaining)
-    out += data
-    return bytes(out)
-
-
-def write_mozlz4(path: pathlib.Path, obj) -> None:
-    payload = json.dumps(obj).encode()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b'mozLz40\0' + struct.pack('<I', len(payload)) +
-                     lz4_literal_block(payload))
-
-
 BRAVE_ROWS = [
     ("api-platform_serviceToken", "brave-mimo-token", "platform.xiaomimimo.com", FAR_FUTURE),
     ("userId", "85292579", "platform.xiaomimimo.com", FAR_FUTURE),
     ("api-platform_ph", "brave-ph", ".xiaomimimo.com", FAR_FUTURE),
     ("api-platform_slh", "brave-slh", "platform.xiaomimimo.com", FAR_FUTURE),
-    ("WorkosCursorSessionToken", "brave-cursor-token", "cursor.com", FAR_FUTURE),
     ("session", "noise", ".example.com", FAR_FUTURE),
     ("api-platform_serviceToken", "expired-token", "platform.xiaomimimo.com", 1000),
 ]
@@ -215,11 +176,9 @@ def main() -> None:
 
     profile = HERE / "profile"
     shutil.rmtree(profile, ignore_errors=True)
-    (profile / "sessionstore-backups").mkdir(parents=True)
+    profile.mkdir(parents=True)
     (profile / "cookies.sqlite").write_bytes(db)
     (profile / "cookies.sqlite-wal").write_bytes(wal)
-    write_mozlz4(profile / "sessionstore-backups" / "recovery.jsonlz4",
-                 {"version": ["sessionrestore", 1], "cookies": SESSION_COOKIES})
 
     make_brave_profile()
 
