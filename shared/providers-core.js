@@ -276,7 +276,7 @@ function wickProvidersCore() {
             return postForm(ctx, GROK_TOKEN_URL, {
                 grant_type: 'refresh_token',
                 client_id: acc.clientId,
-                refresh_token: acc.refresh_token,
+                refresh_token: acc.refreshToken,
             }).then(function(resp) {
                 if (!resp.access_token)
                     throw new Error('Grok token refresh failed: ' + (resp.error ?? 'no access_token returned'));

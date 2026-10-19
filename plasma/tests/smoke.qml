@@ -162,6 +162,36 @@ TestCase {
     property var fetchResults: null
     property var fetchError: null
 
+    function test_grokRefreshToken() {
+        let result = null;
+        const requests = [];
+        let persisted = null;
+        const auth = {'https://auth.x.ai::test': {
+            key: 'expired-access', refresh_token: 'refresh+token',
+            oidc_client_id: 'test-client', expires_at: '2000-01-01T00:00:00Z'
+        }};
+        Core.wickProvidersCore().byId('x').fetch({
+            home: '/test', secrets: {},
+            readFile: function() { return Promise.resolve(JSON.stringify(auth)); },
+            persist: function(path, contents) { persisted = JSON.parse(contents); },
+            request: function(opts) {
+                requests.push(opts);
+                return Promise.resolve({status: 200, text: JSON.stringify(
+                    opts.method === 'POST'
+                        ? {access_token: 'fresh-access', refresh_token: 'rotated-refresh', expires_in: 3600}
+                        : {config: {creditUsagePercent: 19}})});
+            }
+        }).then(r => { result = r; });
+        tryVerify(() => result !== null, 10000);
+        compare(result.error, null);
+        compare(result.windows.weekly.percent, 19);
+        compare(requests.length, 2);
+        compare(requests[0].url, 'https://auth.x.ai/oauth2/token');
+        verify(requests[0].body.includes('refresh_token=refresh%2Btoken'));
+        compare(requests[1].headers.Authorization, 'Bearer fresh-access');
+        compare(persisted['https://auth.x.ai::test'].refresh_token, 'rotated-refresh');
+    }
+
     function test_allProvidersErrorPath() {
         fetchResults = null;
         fetchError = null;
