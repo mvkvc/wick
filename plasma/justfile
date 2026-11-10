@@ -10,9 +10,7 @@ install:
     rm -rf {{dest}}
     mkdir -p {{dest}}
     cp -r metadata.json contents {{dest}}/
-    # The cookie-provider agent and the provider core have one source of
-    # truth in shared/.
-    cp ../shared/browser-providers.py {{dest}}/contents/ui/lib/
+    # The provider core has one source of truth in shared/.
     cp ../shared/providers-core.js {{dest}}/contents/ui/lib/
     @echo "Installed to {{dest}} — run 'just plasma restart' to reload plasmashell."
 
@@ -33,38 +31,12 @@ lint:
         echo "PARSE-OK $f"
     done
 
-# Provider/model smoke tests + the bundled cookie reader against fixtures.
-test: test-qml test-cookies
-
 # Provider/model smoke tests: every provider must surface a clean error
 # (no crash, no network) when run without credentials. The shared core is
 # copied in for the run; it is generated, not checked in.
-test-qml:
+test:
     cp ../shared/providers-core.js contents/ui/lib/
     qmltestrunner -platform offscreen -input tests/smoke.qml
     rm contents/ui/lib/providers-core.js
-
-# The cookie-provider agent: WAL-rotated token wins with the sidecar
-# present, pre-rotation token without it; the Brave fixture proves the v10
-# PBKDF2/CBC path against real chromium ciphertext.
-test-cookies:
-    #!/usr/bin/env bash
-    set -e
-    agent="uv run -q --no-project ../shared/browser-providers.py"
-    profile=tests/fixtures/profile
-    expected_wal='api-platform_serviceToken=v2:ROTATED-token; userId=85292579; api-platform_ph=ph-fixture; api-platform_slh=slh-ünïcode'
-    expected_main="${expected_wal/ROTATED/FIXTURE}"
-    test "$($agent --profile $profile --provider mimo --cookie-only)" = "$expected_wal"
-    tmp=$(mktemp -d)
-    cp -r $profile "$tmp/profile"
-    rm "$tmp/profile/cookies.sqlite-wal"
-    test "$($agent --profile "$tmp/profile" --provider mimo --cookie-only)" = "$expected_main"
-    brave='api-platform_serviceToken=brave-mimo-token; userId=85292579; api-platform_ph=brave-ph; api-platform_slh=brave-slh'
-    test "$($agent --profile tests/fixtures/profile-brave --provider mimo --cookie-only)" = "$brave"
-    # Pasted credentials win over the browser and get normalized.
-    test "$($agent --provider mimo --cookie-only --cookie 'Cookie: foo=1; api-platform_serviceToken=pasted; userId=42; api-platform_serviceToken=dup')" \
-        = 'api-platform_serviceToken=pasted; userId=42'
-    rm -rf "$tmp"
-    echo READER-OK
 
 clean:

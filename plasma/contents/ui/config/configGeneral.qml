@@ -27,9 +27,6 @@ KCM.SimpleKCM {
     readonly property var providerMeta: Providers.all().map(p => ({
         id: p.id, name: p.name, source: p.source,
         optional: p.id === 'openai-codex' || p.id === 'x' || p.id === 'meta-muse',
-        // Balance-only rows: an optional target turns the balance into a
-        // draining bar (balance at target = empty, 0 = full grey).
-        hasTarget: p.id === 'deepseek',
     }))
 
     function metaById(id) {
@@ -64,7 +61,7 @@ KCM.SimpleKCM {
         // Always start new rows on the first provider (OpenAI Codex); the
         // dropdown is right there to change it.
         page.replaceEntries(page.entries.concat([
-            {type: Providers.KNOWN_IDS[0], token: "", label: "", target: ""}]));
+            {type: Providers.KNOWN_IDS[0], token: "", label: ""}]));
     }
 
     function removeEntry(index) {
@@ -91,8 +88,7 @@ KCM.SimpleKCM {
             try { o = JSON.parse(s); } catch (e) {}
             if (o && typeof o.type === "string" && page.metaById(o.type))
                 list.push({type: o.type, token: String(o.token ?? ""),
-                           label: String(o.label ?? ""),
-                           target: String(o.target ?? "")});
+                           label: String(o.label ?? "")});
         }
         page.entries = list;
         intervalBox.currentIndex = intervalBox.indexOfValue(page.cfg_refreshInterval);
@@ -197,19 +193,10 @@ KCM.SimpleKCM {
                             'zai': "coding-plan token",
                             'ollama': "API key from ollama.com/settings/keys",
                             'opencode-go': "opencode-go API key (sk-…)",
-                            'xiaomi-mimo': "log in at platform.xiaomimimo.com in your browser",
                             'minimax': "API key from platform.minimax.io",
-                            'deepseek': "API key from platform.deepseek.com",
                         }[row.modelData.type] ?? ""
                     text: row.modelData.token
                     onTextEdited: page.setEntryField(row.index, "token", text)
-                }
-                QQC2.TextField {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4
-                    visible: row.meta.hasTarget
-                    placeholderText: "Target (optional)"
-                    text: row.modelData.target
-                    onTextEdited: page.setEntryField(row.index, "target", text)
                 }
                 QQC2.ToolButton {
                     icon.name: "go-up"

@@ -6,8 +6,7 @@ default:
 
 # Generate the ESM copy of the shared provider core (single source of truth
 # in ../shared/): the same file plus one export line. Gitignored — always
-# regenerated from shared/. The cookie-provider agent is also copied in at
-# packaging and removed again so the tree stays clean.
+# regenerated from shared/.
 core:
     cp ../shared/providers-core.js src/providers-core.js
     printf '\nexport default wickProvidersCore;\n' >> src/providers-core.js
@@ -15,10 +14,8 @@ core:
 # Compile the settings schema and build the installable zip.
 zip: core
     glib-compile-schemas schemas/
-    cp ../shared/browser-providers.py src/
     rm -f {{uuid}}.zip
     zip -r {{uuid}}.zip {{files}}
-    rm src/browser-providers.py
 
 install: zip
     gnome-extensions install --force {{uuid}}.zip

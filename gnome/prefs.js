@@ -23,12 +23,8 @@ const PROVIDERS = [
      hint: 'Run `opencode auth login` and paste the opencode-go API key (sk-..., also in ~/.local/share/opencode/auth.json), or copy it from the console workspace Keys page.'},
     {id: 'meta-muse', name: 'Meta Muse', secret: 'meta-muse',
      hint: 'Run `muse login` once and Wick reuses the key from ~/.config/muse/auth.json — or paste a Meta API key (LLM|…). Requires a Muse Code subscription plan.'},
-    {id: 'xiaomi-mimo', name: 'Xiaomi MiMo', secret: 'xiaomi-mimo',
-     hint: 'Log in at platform.xiaomimimo.com in your browser — Wick reads the session automatically. One console serves every gateway region (cn / ams / sgp).'},
     {id: 'minimax', name: 'MiniMax', secret: 'minimax',
      hint: 'Paste your API key from platform.minimax.io — sent as-is to the official quota endpoint; problems surface verbatim.'},
-    {id: 'deepseek', name: 'DeepSeek', secret: 'deepseek',
-     hint: 'Paste your API key from platform.deepseek.com — Wick reads the account balance. Optionally set a balance target below: the bar shows how far the balance drained from it.'},
 ];
 
 export default class WickPrefs extends ExtensionPreferences {
@@ -132,7 +128,7 @@ export default class WickPrefs extends ExtensionPreferences {
         const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6, margin_top: 6, margin_bottom: 6, margin_start: 12, margin_end: 12});
         row.add_row(box);
 
-        const entry = new Gtk.PasswordEntry({placeholder_text: 'Paste token / cookie…', show_peek_icon: true});
+        const entry = new Gtk.PasswordEntry({placeholder_text: 'Paste token or API key…', show_peek_icon: true});
         const existing = secrets.lookup(p.secret);
         if (existing)
             entry.secondary_icon_name = 'emblem-ok-symbolic';
@@ -151,24 +147,6 @@ export default class WickPrefs extends ExtensionPreferences {
             ddl.selected = cur === 'https://open.bigmodel.cn' ? 1 : 0;
             ddl.connect('notify::selected', () => settings.set_string('zai-host', ddl.selected === 1 ? 'https://open.bigmodel.cn' : 'https://api.z.ai'));
             box.append(ddl);
-        }
-
-        // Extra field: balance target for the balance-only rows. Stored
-        // immediately (0 = off); the bump triggers a refresh so the bar
-        // follows while typing.
-        if (p.id === 'deepseek') {
-            const key = 'target-' + p.id;
-            const current = settings.get_double(key);
-            const target = new Gtk.Entry({
-                placeholder_text: 'Balance target (optional, 0 = off)',
-                text: current > 0 ? String(current) : '',
-            });
-            target.connect('changed', () => {
-                const v = parseFloat(target.text.replace(',', '.'));
-                settings.set_double(key, Number.isFinite(v) && v > 0 ? v : 0.0);
-                settings.set_int('credentials-version', settings.get_int('credentials-version') + 1);
-            });
-            box.append(target);
         }
 
         const saveBtn = new Gtk.Button({label: 'Save'});

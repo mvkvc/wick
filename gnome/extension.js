@@ -7,7 +7,6 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {Indicator} from './src/indicator.js';
 import {resolveOrder, byId, normalizeId} from './src/providers/base.js';
 import {request} from './src/http.js';
-import {runBrowserImport} from './src/provider-agent.js';
 import * as secrets from './src/secrets.js';
 
 // Sync read for the shared core's ctx.readFile (CLI auth files: tiny, and
@@ -31,9 +30,6 @@ function persistFile(path, contents) {
     }
     return Promise.resolve();
 }
-
-// The balance-only provider reads its target (0 = off) into ctx.settings.
-const BALANCE_TARGET_KEYS = {deepseek: 'target-deepseek'};
 
 export default class WickExtension extends Extension {
     enable() {
@@ -105,9 +101,9 @@ export default class WickExtension extends Extension {
 
     // Build the provider fetch context for the shared provider core:
     // credentials, settings and every frontend capability it needs (HTTP
-    // transport, file IO, the python cookie agent).
+    // transport and file IO).
     _ctx() {
-        const ctx = {
+        return {
             home: GLib.get_home_dir(),
             secrets: {
                 'openai-codex': secrets.lookup('openai-codex'),
@@ -116,9 +112,7 @@ export default class WickExtension extends Extension {
                 'opencode-go': secrets.lookup('opencode-go'),
                 x: secrets.lookup('x') ?? secrets.lookup('supergrok'),
                 'meta-muse': secrets.lookup('meta-muse'),
-                'xiaomi-mimo': secrets.lookup('xiaomi-mimo'),
                 minimax: secrets.lookup('minimax'),
-                deepseek: secrets.lookup('deepseek'),
             },
             settings: {
                 zaiHost: this._settings.get_string('zai-host'),
@@ -126,11 +120,7 @@ export default class WickExtension extends Extension {
             request,
             readFile: path => Promise.resolve(readFileSync(path)),
             persist: persistFile,
-            // Shared provider agent (cookie providers), spawned by src/provider-agent.js.
-            providerAgentScript: this.dir.get_child('src').get_child('browser-providers.py').get_path(),
         };
-        ctx.runBrowserImport = (provider, pasted) => runBrowserImport(ctx, provider, pasted);
-        return ctx;
     }
 
     _activeOrder() {
@@ -154,12 +144,7 @@ export default class WickExtension extends Extension {
             const p = byId(id);
             if (!p)
                 return null;
-            // Balance rows get their target through ctx.settings; the other
-            // providers are fetched with the shared settings untouched.
-            const settings = Object.assign({}, ctx.settings);
-            if (BALANCE_TARGET_KEYS[id])
-                settings.target = this._settings.get_double(BALANCE_TARGET_KEYS[id]);
-            return p.fetch(Object.assign({}, ctx, {settings}));
+            return p.fetch(ctx);
         })).then(results => {
             // Extension may have been disabled while requests were in flight.
             if (!this._indicator)

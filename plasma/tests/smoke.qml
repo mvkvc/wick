@@ -5,34 +5,34 @@ import "../contents/ui/lib/providers-core.js" as Core
 
 TestCase {
     name: "Wick"
-    // No auth files (readFile -> ""), no secrets, and the agent answering a
-    // clean provider-level error: every provider must surface an errorUsage
-    // and no provider may crash. The Providers shim injects the transport
-    // (request) itself; the error paths below never reach a network call.
+    // No auth files (readFile -> "") and no secrets: every provider must
+    // surface an errorUsage and no provider may crash. The Providers shim
+    // injects the transport (request) itself; the error paths below never
+    // reach a network call.
     readonly property var ctx: ({
         home: "/nonexistent-wick-home",
         secrets: {},
         settings: {},
         readFile: function(path) { return Promise.resolve(""); },
-        runBrowserImport: function(provider, pasted) {
-            return Promise.resolve(
-                "error: No browser session for example.com — log in at example.com in your browser.");
-        },
         persist: function() {}
     })
 
     // ---------- synchronous helpers ----------
 
     function test_resolveOrder() {
-        const order = Providers.resolveOrder(["xiaomi-mimo", "bogus-id"]);
-        verify(order.includes("xiaomi-mimo"));
+        const order = Providers.resolveOrder(["minimax", "bogus-id", "xiaomi-mimo", "deepseek"]);
+        verify(order.includes("minimax"));
         verify(!order.includes("bogus-id"));
-        compare(order.length, 9);
+        // Removed providers are dropped: MiMo's cookie flow, DeepSeek's balance row.
+        verify(!order.includes("xiaomi-mimo"));
+        verify(!order.includes("deepseek"));
+        compare(order.length, 7);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
-        verify(Providers.KNOWN_IDS.includes("deepseek"));
+        verify(!Providers.KNOWN_IDS.includes("xiaomi-mimo"));
+        verify(!Providers.KNOWN_IDS.includes("deepseek"));
         // Legacy id: stored 'supergrok' rows resolve as the X subscription.
-        compare(Providers.resolveOrder(["supergrok"]).length, 9);
+        compare(Providers.resolveOrder(["supergrok"]).length, 7);
         verify(Providers.resolveOrder(["supergrok"]).includes("x"));
         compare(Providers.byId("supergrok").id, "x");
     }
@@ -95,66 +95,6 @@ TestCase {
             try { T.parseTokenPlanRemains({base_resp: {status_code: 1004}}); return false; }
             catch (e) { return String(e).includes("1004"); }
         })());
-
-        // DeepSeek: documented /user/balance shape — the amounts are decimal
-        // STRINGS; the first balance_infos entry wins.
-        const ds = T.parseUserBalance({
-            is_available: true,
-            balance_infos: [{currency: "CNY", total_balance: "110.00",
-                             granted_balance: "10.00", topped_up_balance: "100.00"}],
-        });
-        compare(ds.balance, 110);
-        compare(ds.currency, "CNY");
-        const dsUsd = T.parseUserBalance({
-            balance_infos: [{currency: "USD", total_balance: "7.50"}]});
-        compare(dsUsd.balance, 7.5);
-        verify((function() {
-            try { T.parseUserBalance({is_available: true}); return false; }
-            catch (e) { return String(e).includes("shape"); }
-        })());
-        verify((function() {
-            try { T.parseUserBalance({balance_infos: [{currency: "CNY"}]}); return false; }
-            catch (e) { return String(e).includes("number"); }
-        })());
-
-        // Balance target: the bar shows the drained share of the target
-        // (balance at target = 0%, 0 left = 100%, overfunded clamps to 0).
-        const meta = {id: "x", name: "X", color: "#fff", source: "api"};
-        const bu = T.balanceUsage(meta, 35, "CNY", 50);
-        compare(bu.windows.monthly.percent, 30);
-        compare(bu.windows.monthly.label, "Balance ¥35.00 · target ¥50.00");
-        compare(T.balanceUsage(meta, 0, "CNY", 50).windows.monthly.percent, 100);
-        compare(T.balanceUsage(meta, 60, "CNY", 50).windows.monthly.percent, 0);
-        // Sub-percent balance stays under the blocked threshold.
-        verify(T.balanceUsage(meta, 0.15, "USD", 500).windows.monthly.percent < 100);
-        const noTarget = T.balanceUsage(meta, 35, "CNY", null);
-        verify(noTarget.windows.monthly.percent === null);
-        compare(noTarget.windows.monthly.label, "Balance ¥35.00");
-    }
-
-    // ---------- provider-agent output protocol (MiMo) ----------
-
-    function test_agentLines() {
-        const core = Core.wickProvidersCore();
-        const meta = {id: 'xiaomi-mimo', name: 'Xiaomi MiMo', color: '#ff6900', source: 'unofficial'};
-        // JSON usage answer hydrates through Model.
-        const ok = core.fromAgentLine(
-            '{"id":"xiaomi-mimo","plan":"Pro","current":{"used":25,"limit":100,"percent":25,"resetsAt":"2026-06-27T23:59:59+00:00","label":"Token Plan"}}',
-            meta);
-        verify(ok.error === null && ok.windows.current !== null);
-        compare(ok.windows.current.percent, 25);
-        compare(ok.windows.current.label, "Token Plan");
-        compare(ok.plan, "Pro");
-        // Provider-level error answer → errorUsage, no windows.
-        const err = core.fromAgentLine('{"error":"Session expired — log in again."}', meta);
-        verify(err.error !== null && err.windows.current === null);
-        // Transport failure line (from the main.qml wrapper) → errorUsage.
-        const transport = core.fromAgentLine(
-            'error: provider agent exited with code 127: python3: command not found', meta);
-        verify(String(transport.error).includes('command not found'));
-        // Silence (python3 missing) carries the fix in the message.
-        const silent = core.fromAgentLine('', meta);
-        verify(String(silent.error).includes('python3'));
     }
 
     // ---------- async error-path per provider ----------
@@ -202,7 +142,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 9);
+        compare(fetchResults.length, 7);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");

@@ -5,7 +5,7 @@
 
 var TIMEOUT_MS = 20000;
 
-// {method, url, headers, cookie, body, contentType} -> Promise<{status, text}>
+// {method, url, headers, body, contentType} -> Promise<{status, text}>
 function request(opts) {
     return new Promise(function(resolve, reject) {
         var xhr = new XMLHttpRequest();
@@ -25,8 +25,6 @@ function request(opts) {
             headers['Content-Type'] = opts.contentType || 'application/json';
         for (k in headers)
             xhr.setRequestHeader(k, headers[k]);
-        if (opts.cookie)
-            xhr.setRequestHeader('Cookie', opts.cookie);
 
         xhr.onload = function() {
             resolve({status: xhr.status, text: xhr.responseText});
@@ -47,8 +45,8 @@ function request(opts) {
     });
 }
 
-function getText(url, headers, cookie) {
-    return request({method: 'GET', url: url, headers: headers || {}, cookie: cookie || null})
+function getText(url, headers) {
+    return request({method: 'GET', url: url, headers: headers || {}})
         .then(function(r) {
             if (r.status !== 200)
                 throw new Error('HTTP ' + r.status + ' for ' + url);
@@ -56,8 +54,8 @@ function getText(url, headers, cookie) {
         });
 }
 
-function getJson(url, headers, cookie) {
-    return getText(url, headers || {}, cookie || null).then(JSON.parse);
+function getJson(url, headers) {
+    return getText(url, headers || {}).then(JSON.parse);
 }
 
 function postJson(url, body, headers) {

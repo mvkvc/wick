@@ -11,7 +11,7 @@
 var core = Core.wickProvidersCore();
 
 // Attach the transport so the settings dialog and main.qml can keep passing
-// their plain ctx {home, secrets, readFile, runBrowserImport, persist}.
+// their plain ctx {home, secrets, readFile, persist}.
 function attachRequest(ctx) {
     return Object.assign({}, ctx, {request: Http.request});
 }

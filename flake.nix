@@ -25,7 +25,6 @@
 
             # plasma/ — Plasma 6 widget dev
             kdePackages.qtdeclarative  # qmldom (parse), qmllint, qmltestrunner
-            uv                         # runs the shared provider agent (PEP 723 deps) and its tests
           ];
 
           # Let gjs resolve gi:// imports of the extension's runtime deps.
