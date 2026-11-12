@@ -1,0 +1,39 @@
+/*
+ * Wick — panel bars and popup helpers. The dropdown itself uses the
+ * Cinnamon popup theme; these classes only tint the bars and the
+ * heading / error lines inside it.
+ */
+
+.wick-panel-box {
+    spacing: 4px;
+}
+
+.wick-empty {
+    color: rgba(255, 255, 255, 0.4);
+}
+
+.wick-track {
+    background-color: rgba(255, 255, 255, 0.15);
+    border-radius: 3px;
+}
+
+.wick-track.wick-blocked {
+    background-color: #888888;
+}
+
+.wick-fill {
+    border-radius: 3px;
+}
+
+.wick-heading {
+    font-weight: bold;
+}
+
+.wick-dim {
+    color: rgba(255, 255, 255, 0.5);
+    font-style: italic;
+}
+
+.wick-menu {
+    min-width: 320px;
+}

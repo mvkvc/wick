@@ -2,19 +2,20 @@
 
 Shows your **coding-agent subscription token usage** as a stack of tiny colored bars in the desktop panel. Click it for the 5-hour / weekly / monthly breakdown per provider.
 
-Two frontends, one shared set of provider endpoints:
+Three frontends, one shared set of provider endpoints:
 
 | | |
 |---|---|
 | [`gnome/`](gnome/) | GNOME Shell extension (GJS, libsoup 3, libsecret) — Shell 45–48 |
 | [`plasma/`](plasma/) | KDE Plasma 6 widget (QML) |
-| [`shared/`](shared/) | the provider core (one implementation of every provider's endpoints and parsing), packaged into both frontends |
+| [`cinnamon/`](cinnamon/) | Cinnamon applet (CJS, libsoup 3) — Cinnamon 6.0+ |
+| [`shared/`](shared/) | the provider core (one implementation of every provider's endpoints and parsing), packaged into each frontend |
 
-Both support **OpenAI Codex**, **X subscription** (Grok, formerly SuperGrok), **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Meta Muse**, and **MiniMax**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup vs Qt XHR) and file IO through a per-fetch context.
+All three support **OpenAI Codex**, **X subscription** (Grok, formerly SuperGrok), **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Meta Muse**, and **MiniMax**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
 
 > ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, and the Meta Muse usage frame use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
 
-## Behavior (both frontends)
+## Behavior (all three frontends)
 
 - **Bars**: each enabled provider is a thin vertical track in the panel; the fill height = your 5-hour window percent (falling back to weekly/monthly for providers without a 5h window). Bars are green below 70% and yellow at 70% and above. If any 5-hour, weekly, or monthly quota reaches 100%, the provider bar fills completely and turns grey until that quota resets.
 - **Click**: popup shows the 5h / weekly / monthly percent per provider, each with the provider's own label (e.g. Ollama's session window), plus a Refresh-now action. Until anything is configured, clicking the panel icon opens the settings dialog directly.
@@ -69,12 +70,12 @@ The endpoint reports, per model, the remaining percent of the 5-hour rolling win
 
 ### Dev environment
 
-The repo is a flake with everything both frontends need:
+The repo is a flake with everything the frontends need to build and check:
 
 ```sh
 direnv allow        # loads the dev shell: just, gjs/glib/zip, qmldom/qmltestrunner
-just --list         # root recipes (cd into gnome/ or plasma/ and run `just --list` there)
-just check          # plasma lint + tests, then the GNOME package build
+just --list         # root recipes (cd into gnome/, plasma/, or cinnamon/ and run `just --list` there)
+just check          # plasma lint + tests, the GNOME package build, and the Cinnamon parse check
 ```
 
 (`direnv` + nix flakes must be enabled on the host; run `nix develop` instead of direnv if you prefer.)
@@ -132,6 +133,35 @@ contents/
   ui/lib/              HTTP transport + the Providers shim over the shared core
                        (providers-core.js is copied in from shared/ at install/test time)
   tests/               qmltestrunner smoke tests
+```
+
+### Cinnamon (`cinnamon/`)
+
+```sh
+just cinnamon install   # copies the applet into ~/.local/share/cinnamon/applets/wick@cloudloom.ai
+just cinnamon reload    # reloads it if it is already on the panel
+just cinnamon check     # parse-checks the applet, its Soup session, and the provider core
+```
+
+Then right-click the panel → **Applets** → **Wick** → add it. Click the gear icon (or the empty-state icon on the panel) to open the settings dialog: refresh interval, the Z.ai host, and one row per provider (start empty; add the ones you use) with a label, a token, and up-down ordering.
+
+Requirements: Cinnamon 6.0 or newer. That release pins Soup 3 in the desktop process, which is the session `http.js` uses. Cinnamon 5.x still pins Soup 2.4 and will refuse this applet (`cinnamon-version` is `6.0`).
+
+Notes:
+
+- **Credentials**: Codex / the X subscription / Meta Muse reuse the same CLI auth files as the other frontends when the token cell is left empty. Pasted tokens are stored in the applet's config file (`~/.config/cinnamon/spices/wick@cloudloom.ai/`) in **plain text** — the settings list has no password cell. Fine for a personal machine.
+- The Z.ai host (international or mainland) is one setting for every Z.ai row.
+- Each refresh logs one summary line through `global.log`. It shows up in Looking Glass (Melange) and in the Cinnamon session log.
+- Layout:
+
+```
+cinnamon/wick@cloudloom.ai/
+  metadata.json          applet id wick@cloudloom.ai, Cinnamon >= 6.0
+  settings-schema.json   refresh interval, Z.ai host, provider rows
+  applet.js              lifecycle, panel bars, popup
+  http.js                libsoup 3 session (Cinnamon's own Soup 3.0 pin)
+  stylesheet.css
+  providersCore.js       generated copy of shared/providers-core.js (gitignored)
 ```
 
 ## Known limitations

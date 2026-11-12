@@ -1,0 +1,33 @@
+uuid := "wick@cloudloom.ai"
+src := uuid
+dest := env_var("HOME") / ".local/share/cinnamon/applets" / uuid
+
+default:
+    @just --list
+
+# Copy the shared provider core next to the applet. Cinnamon's importer
+# exports the top-level `function wickProvidersCore`, so the file is copied
+# unchanged (gnome appends an ESM export; this frontend does not).
+core:
+    cp ../shared/providers-core.js {{src}}/providersCore.js
+
+install: core
+    rm -rf {{dest}}
+    mkdir -p {{dest}}
+    cp {{src}}/metadata.json {{src}}/settings-schema.json {{src}}/applet.js \
+        {{src}}/http.js {{src}}/stylesheet.css {{src}}/providersCore.js {{dest}}/
+    @echo "Installed to {{dest}}"
+    @echo "Add it from the panel menu: Applets → Wick. Then 'just cinnamon reload'."
+
+# Reload an applet that is already on the panel. Needs a running Cinnamon session.
+reload:
+    dbus-send --session --dest=org.Cinnamon --type=method_call \
+        /org/Cinnamon org.Cinnamon.ReloadXlet \
+        string:'{{uuid}}' string:'APPLET'
+
+uninstall:
+    rm -rf {{dest}}
+
+# Parse-check the applet, its Soup session, and the generated provider core.
+check: core
+    gjs check-syntax.js

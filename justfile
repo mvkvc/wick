@@ -1,6 +1,7 @@
-# Wick — two frontends over one shared set of provider endpoints:
-#   just gnome <recipe>    install/enable/prefs/... for the GNOME Shell extension
-#   just plasma <recipe>   install/restart/lint/test/... for the Plasma 6 widget
+# Wick — three frontends over one shared set of provider endpoints:
+#   just gnome <recipe>      install/enable/prefs/... for the GNOME Shell extension
+#   just plasma <recipe>     install/restart/lint/test/... for the Plasma 6 widget
+#   just cinnamon <recipe>   install/reload/check/... for the Cinnamon applet
 #
 # Run `just --list` (or plain `just`) in any directory to see its recipes.
 
@@ -9,6 +10,8 @@ default:
 
 mod gnome 'gnome'
 mod plasma 'plasma'
+mod cinnamon 'cinnamon'
 
-# Check both frontends: QML parse + provider smoke tests, GNOME package build.
-check: plasma::lint plasma::test gnome::zip
+# Check every frontend: QML parse + provider smoke tests, GNOME package
+# build, Cinnamon source parse.
+check: plasma::lint plasma::test gnome::zip cinnamon::check

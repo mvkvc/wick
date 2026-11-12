@@ -1,0 +1,72 @@
+{
+    "layout": {
+        "type": "layout",
+        "pages": ["general"],
+        "general": {
+            "type": "page",
+            "title": "Wick",
+            "sections": ["refresh", "providers"]
+        },
+        "refresh": {
+            "type": "section",
+            "title": "Refresh",
+            "keys": ["refresh-interval-seconds", "zai-host"]
+        },
+        "providers": {
+            "type": "section",
+            "title": "Providers",
+            "keys": ["providers-help", "provider-entries"]
+        }
+    },
+    "refresh-interval-seconds": {
+        "type": "combobox",
+        "default": 300,
+        "description": "Refresh interval",
+        "options": {
+            "1 minute": 60,
+            "5 minutes": 300,
+            "10 minutes": 600,
+            "15 minutes": 900,
+            "30 minutes": 1800,
+            "1 hour": 3600
+        }
+    },
+    "zai-host": {
+        "type": "combobox",
+        "default": "https://api.z.ai",
+        "description": "Z.ai host",
+        "tooltip": "Applies to every Z.ai row. International is api.z.ai; mainland is open.bigmodel.cn.",
+        "options": {
+            "International (api.z.ai)": "https://api.z.ai",
+            "Mainland (open.bigmodel.cn)": "https://open.bigmodel.cn"
+        }
+    },
+    "providers-help": {
+        "type": "label",
+        "description": "Start empty. Add the providers you use; the same provider can be added more than once (give each a label). Codex, the X subscription, and Meta Muse reuse the CLI login file when the token is left empty. Tokens are stored in the applet config in plain text."
+    },
+    "provider-entries": {
+        "type": "list",
+        "description": "Provider rows",
+        "columns": [
+            {
+                "id": "type",
+                "title": "Provider",
+                "type": "string",
+                "default": "openai-codex",
+                "options": {
+                    "OpenAI Codex": "openai-codex",
+                    "X subscription": "x",
+                    "Z.ai / Zhipu": "zai",
+                    "Ollama Cloud": "ollama",
+                    "OpenCode Go": "opencode-go",
+                    "Meta Muse": "meta-muse",
+                    "MiniMax": "minimax"
+                }
+            },
+            {"id": "label", "title": "Label", "type": "string", "default": ""},
+            {"id": "token", "title": "Token", "type": "string", "default": ""}
+        ],
+        "default": []
+    }
+}

@@ -1,5 +1,5 @@
 {
-  description = "Wick — coding-agent token usage panel applets (GNOME Shell + KDE Plasma)";
+  description = "Wick — coding-agent token usage panel applets (GNOME Shell, KDE Plasma, Cinnamon)";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 

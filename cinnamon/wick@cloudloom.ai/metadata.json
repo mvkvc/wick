@@ -1,0 +1,8 @@
+{
+    "uuid": "wick@cloudloom.ai",
+    "name": "Wick",
+    "description": "Tracks coding-agent subscription token usage in the panel, one bar per provider with each quota's own window.",
+    "max-instances": 1,
+    "version": "0.2.0",
+    "cinnamon-version": ["6.0"]
+}
