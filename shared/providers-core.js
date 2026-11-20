@@ -815,6 +815,165 @@ function wickProvidersCore() {
         });
     }
 
+    // --- Devin ---------------------------------------------------------------------------------------
+    // Account quota (the daily/weekly ACU percentages shown in Devin's own
+    // Usage settings) via the same internal billing endpoints app.devin.ai
+    // calls. Credentials: the Devin CLI's session token from
+    // ~/.local/share/devin/credentials.toml (preferred), or a pasted token —
+    // either that session token or a `cog_` personal access token.
+    //
+    // The token alone is enough: /v3/self reports the organization, so a
+    // pasted credential needs no org-id field. The CLI's config.json org id is
+    // only a fallback when /v3/self is unavailable.
+    //
+    // UNOFFICIAL: these billing endpoints are undocumented and may change.
+
+    var DEVIN_META = {id: 'devin', name: 'Devin', color: '#14b8a6', source: 'unofficial'};
+    var DEVIN_API = 'https://api.devin.ai';
+    var DEVIN_CREDS_PATH = '/.local/share/devin/credentials.toml';
+    var DEVIN_CONFIG_PATH = '/.config/devin/config.json';
+
+    // The CLI writes a flat TOML file (key = "value"), so a real TOML parser
+    // would be overkill. Unknown/malformed lines are ignored.
+    function parseDevinCredentials(text) {
+        var out = {};
+        String(text ?? '').split(/\r?\n/).forEach(function(line) {
+            var m = /^\s*([A-Za-z0-9_-]+)\s*=\s*"(.*)"\s*$/.exec(line);
+            if (!m)
+                return;
+            try {
+                out[m[1]] = JSON.parse('"' + m[2] + '"');
+            } catch (e) {
+                out[m[1]] = m[2];
+            }
+        });
+        return out;
+    }
+
+    // Promise<{token, api, orgId}|null> from the Devin CLI's own files.
+    function devinCliCredential(ctx) {
+        return Promise.all([
+            ctx.readFile(ctx.home + DEVIN_CREDS_PATH),
+            ctx.readFile(ctx.home + DEVIN_CONFIG_PATH),
+        ]).then(function(files) {
+            var creds = parseDevinCredentials(files[0]);
+            var token = creds.windsurf_api_key ?? null;
+            if (!token)
+                return null;
+
+            var orgId = null;
+            try {
+                orgId = JSON.parse(files[1] || '{}')?.devin?.org_id ?? null;
+            } catch (e) {
+                // Missing or malformed config.json: /v3/self still resolves it.
+            }
+            return {
+                token: token,
+                api: String(creds.devin_api_url || DEVIN_API).replace(/\/+$/, ''),
+                orgId: orgId,
+            };
+        });
+    }
+
+    function devinIsAuthError(e) {
+        return /HTTP 40[13]|Unauthorized|Forbidden/i.test(String(e?.message ?? e));
+    }
+
+    // The API returns the used percentage (not remaining), and the UI's
+    // wording is "daily quota is N% used". A quota plan without a daily
+    // window sets hide_daily_quota, so that window is omitted rather than
+    // rendered as 0%.
+    function devinQuotaWindow(percent, resetsAt, label) {
+        var n = Number(percent);
+        if (percent == null || !Number.isFinite(n))
+            return null;
+        return window(null, null, n, resetsAt ?? null, label);
+    }
+
+    function parseDevinQuotaUsage(resp) {
+        if (!resp || typeof resp !== 'object')
+            throw new Error('Unexpected Devin quota response.');
+        return {
+            current: resp.hide_daily_quota
+                ? null
+                : devinQuotaWindow(resp.daily_percentage, resp.daily_reset_at, 'Daily quota'),
+            weekly: devinQuotaWindow(resp.weekly_percentage, resp.weekly_reset_at, 'Weekly quota'),
+        };
+    }
+
+    function devinPlanName(slug) {
+        if (!slug)
+            return null;
+        var s = String(slug);
+        return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+
+    function devinFetchWithCredential(ctx, cred) {
+        var headers = {Authorization: 'Bearer ' + cred.token, Accept: 'application/json'};
+
+        // Ask /v3/self first: primary_billing_org_id is the org whose quota
+        // this account actually draws on, which can differ from the CLI's
+        // currently selected org. The config org id is only a fallback.
+        return getJson(ctx, cred.api + '/v3/self', headers).then(function(self) {
+            var org = self?.primary_billing_org_id ?? self?.org_id ?? self?.devin_sessions_org_id;
+            if (!org)
+                throw new Error('Devin did not report an organization for this token.');
+            return org;
+        }).catch(function(e) {
+            if (cred.orgId)
+                return cred.orgId;
+            throw e;
+        }).then(function(orgId) {
+            var base = cred.api + '/' + encodeURIComponent(orgId);
+            return Promise.all([
+                getJson(ctx, base + '/billing/quota/usage', headers),
+                // Plan name is cosmetic; never fail the quota fetch over it.
+                getJson(ctx, base + '/billing/status', headers).catch(function() { return null; }),
+            ]);
+        }).then(function(responses) {
+            var wins = parseDevinQuotaUsage(responses[0]);
+            if (!wins.current && !wins.weekly)
+                throw new Error('This Devin plan has no quota allocation (billing uses credits).');
+            return usage({
+                id: DEVIN_META.id,
+                name: DEVIN_META.name,
+                color: DEVIN_META.color,
+                source: DEVIN_META.source,
+                plan: devinPlanName(responses[1]?.plan_slug),
+                current: wins.current,
+                weekly: wins.weekly,
+            });
+        });
+    }
+
+    function devinFetch(ctx) {
+        var pasted = String(ctx.secrets?.devin ?? '').trim();
+
+        return devinCliCredential(ctx).then(function(cli) {
+            var candidates = [];
+            if (cli?.token)
+                candidates.push(cli);
+            if (pasted)
+                candidates.push({token: pasted, api: DEVIN_API, orgId: null});
+            if (candidates.length === 0)
+                throw new Error(
+                    'No Devin login: run `devin auth login` or paste a token in Wick settings.');
+
+            // CLI token first; a pasted token is the fallback when the CLI's
+            // session has expired (same preference as the other providers).
+            return devinFetchWithCredential(ctx, candidates[0]).catch(function(e) {
+                if (candidates.length < 2 || !devinIsAuthError(e))
+                    throw e;
+                return devinFetchWithCredential(ctx, candidates[1]);
+            });
+        }).catch(function(e) {
+            if (devinIsAuthError(e))
+                throw new Error('Devin rejected the token or it lacks account-quota access — ' +
+                    'run `devin auth login` or re-paste it.');
+            throw e;
+        });
+    }
+
     // --- MiniMax -------------------------------------------------------------------------------------
     // M Plan usage via the official quota endpoint the MiniMax CLI itself uses
     // (github.com/MiniMax-AI/cli): GET /v1/token_plan/remains with Bearer auth.
@@ -944,6 +1103,7 @@ function wickProvidersCore() {
         guarded(OPENCODE_META, opencodeFetch),
         guarded(MUSE_META, museFetch),
         guarded(MINIMAX_META, minimaxFetch),
+        guarded(DEVIN_META, devinFetch),
     ];
 
     // Declaration order = default order for new installs and for the settings list.
@@ -994,6 +1154,8 @@ function wickProvidersCore() {
             normalizeOpencodeKey: normalizeOpencodeKey,
             parseTokenPlanRemains: parseTokenPlanRemains,
             musePercent: musePercent,
+            parseDevinCredentials: parseDevinCredentials,
+            parseDevinQuotaUsage: parseDevinQuotaUsage,
         },
     };
 }

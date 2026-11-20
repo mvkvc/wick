@@ -26,13 +26,14 @@ TestCase {
         // Removed providers are dropped: MiMo's cookie flow, DeepSeek's balance row.
         verify(!order.includes("xiaomi-mimo"));
         verify(!order.includes("deepseek"));
-        compare(order.length, 7);
+        compare(order.length, 8);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
+        verify(Providers.KNOWN_IDS.includes("devin"));
         verify(!Providers.KNOWN_IDS.includes("xiaomi-mimo"));
         verify(!Providers.KNOWN_IDS.includes("deepseek"));
         // Legacy id: stored 'supergrok' rows resolve as the X subscription.
-        compare(Providers.resolveOrder(["supergrok"]).length, 7);
+        compare(Providers.resolveOrder(["supergrok"]).length, 8);
         verify(Providers.resolveOrder(["supergrok"]).includes("x"));
         compare(Providers.byId("supergrok").id, "x");
     }
@@ -95,6 +96,34 @@ TestCase {
             try { T.parseTokenPlanRemains({base_resp: {status_code: 1004}}); return false; }
             catch (e) { return String(e).includes("1004"); }
         })());
+
+        // Devin: the CLI credentials file is flat TOML; quoted values parse
+        // and unrelated lines are ignored.
+        const creds = T.parseDevinCredentials(
+            '# Devin CLI\nwindsurf_api_key = "devin-session-token"\n' +
+            'devin_api_url = "https://api.devin.ai"\n' +
+            'malformed line\n');
+        compare(creds.windsurf_api_key, "devin-session-token");
+        compare(creds.devin_api_url, "https://api.devin.ai");
+
+        // Devin quota usage: percentages are USED, and a quota plan without
+        // a daily window (hide_daily_quota) drops the daily row instead of
+        // rendering it as 0% used.
+        const devin = T.parseDevinQuotaUsage({
+            is_quota_plan: true, has_quota_allocation: true,
+            daily_percentage: 12, weekly_percentage: 2,
+            daily_reset_at: "2026-11-21T00:00:00-08:00",
+            weekly_reset_at: "2026-11-22T00:00:00-08:00",
+            hide_daily_quota: false,
+        });
+        compare(devin.current.percent, 12);
+        compare(devin.current.resetsAt, "2026-11-21T00:00:00-08:00");
+        compare(devin.weekly.percent, 2);
+        verify(T.parseDevinQuotaUsage({
+            daily_percentage: 0, weekly_percentage: 2,
+            weekly_reset_at: "2026-11-22T00:00:00-08:00",
+            hide_daily_quota: true,
+        }).current === null);
     }
 
     // ---------- async error-path per provider ----------
@@ -132,6 +161,50 @@ TestCase {
         compare(persisted['https://auth.x.ai::test'].refresh_token, 'rotated-refresh');
     }
 
+    function test_devinQuota() {
+        let result = null;
+        const requests = [];
+        Core.wickProvidersCore().byId('devin').fetch({
+            home: '/test', secrets: {}, settings: {},
+            readFile: function(path) {
+                if (path.endsWith('credentials.toml'))
+                    return Promise.resolve('windsurf_api_key = "devin-session-test"\n');
+                if (path.endsWith('config.json'))
+                    return Promise.resolve(JSON.stringify({devin: {org_id: 'org-config'}}));
+                return Promise.resolve('');
+            },
+            persist: function() {},
+            request: function(opts) {
+                requests.push(opts);
+                let body = {};
+                if (opts.url.endsWith('/v3/self')) {
+                    // The billing org wins over the CLI's selected org.
+                    body = {org_id: 'org-config', primary_billing_org_id: 'org-billing'};
+                } else if (opts.url.endsWith('/billing/quota/usage')) {
+                    body = {
+                        is_quota_plan: true, has_quota_allocation: true,
+                        daily_percentage: 5, weekly_percentage: 23,
+                        daily_reset_at: '2026-11-21T00:00:00-08:00',
+                        weekly_reset_at: '2026-11-22T00:00:00-08:00',
+                        hide_daily_quota: false,
+                    };
+                } else if (opts.url.endsWith('/billing/status')) {
+                    body = {plan_slug: 'max'};
+                }
+                return Promise.resolve({status: 200, text: JSON.stringify(body)});
+            },
+        }).then(r => { result = r; });
+        tryVerify(() => result !== null, 10000);
+        compare(result.error, null);
+        compare(result.plan, "Max");
+        compare(result.windows.current.percent, 5);
+        compare(result.windows.weekly.percent, 23);
+        compare(requests.length, 3);
+        compare(requests[0].url, "https://api.devin.ai/v3/self");
+        compare(requests[1].url, "https://api.devin.ai/org-billing/billing/quota/usage");
+        compare(requests[1].headers.Authorization, "Bearer devin-session-test");
+    }
+
     function test_allProvidersErrorPath() {
         fetchResults = null;
         fetchError = null;
@@ -142,7 +215,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 7);
+        compare(fetchResults.length, 8);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");

@@ -25,6 +25,8 @@ const PROVIDERS = [
      hint: 'Run `muse login` once and Wick reuses the key from ~/.config/muse/auth.json — or paste a Meta API key (LLM|…). Requires a Muse Code subscription plan.'},
     {id: 'minimax', name: 'MiniMax', secret: 'minimax',
      hint: 'Paste your API key from platform.minimax.io — sent as-is to the official quota endpoint; problems surface verbatim.'},
+    {id: 'devin', name: 'Devin', secret: 'devin',
+     hint: 'Run `devin auth login` once and Wick reuses ~/.local/share/devin/credentials.toml — or paste a Devin session token / `cog_` personal access token.'},
 ];
 
 export default class WickPrefs extends ExtensionPreferences {

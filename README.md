@@ -11,9 +11,9 @@ Three frontends, one shared set of provider endpoints:
 | [`cinnamon/`](cinnamon/) | Cinnamon applet (CJS, libsoup 3) — Cinnamon 6.0+ |
 | [`shared/`](shared/) | the provider core (one implementation of every provider's endpoints and parsing), packaged into each frontend |
 
-All three support **OpenAI Codex**, **X subscription** (Grok, formerly SuperGrok), **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Meta Muse**, and **MiniMax**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
+All three support **OpenAI Codex**, **X subscription** (Grok, formerly SuperGrok), **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Meta Muse**, **MiniMax**, and **Devin**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
 
-> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, and the Meta Muse usage frame use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
+> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, and the Devin quota endpoints use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
 
 ## Behavior (all three frontends)
 
@@ -66,6 +66,11 @@ MiniMax's M Plan replaced the Token Plan on 2026-10-01 (existing auto-renewing T
 
 The endpoint reports, per model, the remaining percent of the 5-hour rolling window and the weekly window; Wick shows the most-used model (the binding one), each with its reset time. The mainland backend (`api.minimax.cn`) is a separate account system, so mainland keys are not supported yet.
 
+### Devin (unofficial)
+Easiest: run `devin auth login` once — Wick reuses the CLI's own session token at `~/.local/share/devin/credentials.toml`, no paste needed. Alternatively, paste a Devin session token or a `cog_` personal access token into the Devin row; the token alone is enough because Wick asks `/v3/self` for the organization.
+
+Data comes from the same internal billing endpoints the Devin web app uses: `/{org}/billing/quota/usage` for the daily and weekly ACU quota percentages, plus `/{org}/billing/status` for the plan name. The daily window is omitted when Devin hides it (as on the Max plan, which only reports the weekly window). Accounts on credit-based billing without a quota allocation show an error instead of numbers.
+
 ## Frontend details
 
 ### Dev environment
@@ -117,7 +122,7 @@ Then right-click the panel → **Add Widgets** → search for **Wick**. Click th
 Notes:
 
 - **Requirement**: Plasma 6 keeps the QML dataengine API (auth-file reads, Grok token write-back) only in the compat package — make sure `kdePackages.plasma5support` is in `environment.systemPackages` so plasmashell can import `org.kde.plasma.plasma5support`. Without it the widget fails to load with `PlasmaCore.DataSource is not a type`-style errors.
-- **Credentials**: Codex / Grok / Meta Muse reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
+- **Credentials**: Codex / Grok / Meta Muse / Devin reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
 - Grok's rotated refresh token is written back to `~/.grok/auth.json` by shelling out once per refresh (base64 round-trip through the executable data engine).
 - Each refresh logs one summary line to the journal (`journalctl --user -u plasma-plasmashell | grep 'wick:'`) — per-provider percents or errors; the only debug surface a plasmoid has.
 - Layout:
@@ -149,7 +154,7 @@ Requirements: Cinnamon 6.0 or newer. That release pins Soup 3 in the desktop pro
 
 Notes:
 
-- **Credentials**: Codex / the X subscription / Meta Muse reuse the same CLI auth files as the other frontends when the token cell is left empty. Pasted tokens are stored in the applet's config file (`~/.config/cinnamon/spices/wick@cloudloom.ai/`) in **plain text** — the settings list has no password cell. Fine for a personal machine.
+- **Credentials**: Codex / the X subscription / Meta Muse / Devin reuse the same CLI auth files as the other frontends when the token cell is left empty. Pasted tokens are stored in the applet's config file (`~/.config/cinnamon/spices/wick@cloudloom.ai/`) in **plain text** — the settings list has no password cell. Fine for a personal machine.
 - The Z.ai host (international or mainland) is one setting for every Z.ai row.
 - Each refresh logs one summary line through `global.log`. It shows up in Looking Glass (Melange) and in the Cinnamon session log.
 - Layout:
@@ -166,4 +171,4 @@ cinnamon/wick@cloudloom.ai/
 
 ## Known limitations
 
-- The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, and the Meta Muse usage frame are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.
+- The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, and the Devin quota endpoints are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.
