@@ -14,6 +14,7 @@
 //         {method, url, headers, body, contentType}
 //           -> Promise<{status, text}>     // (libsoup in gnome, XHR in plasma)
 //     readFile(path) -> Promise<string>,   // '' when the file is missing
+//     readAntigravityQuota?() -> Promise<string>, // agy /usage JSON
 //     persist(path, contents)              // atomic write (Grok token rotation)
 //   }
 //
@@ -386,7 +387,7 @@ function wickProvidersCore() {
     //
     // UNOFFICIAL: this endpoint is undocumented and may change.
 
-    var CODEX_META = {id: 'openai-codex', name: 'OpenAI Codex', color: '#10a37f', source: 'unofficial'};
+    var CODEX_META = {id: 'openai-codex', name: 'ChatGPT', color: '#10a37f', source: 'unofficial'};
     var CODEX_ENDPOINT = 'https://chatgpt.com/backend-api/wham/usage';
 
     // 5h ≈ 18000s; weekly ≈ 604800s. Fall back to null if unknown.
@@ -688,7 +689,7 @@ function wickProvidersCore() {
     //       productUsage: [{product: 'GrokBuild', usagePercent: 19.0}],
     //       isUnifiedBillingUser: true, ... } }
 
-    var X_META = {id: 'x', name: 'X subscription', color: '#ef4444', source: 'unofficial'};
+    var X_META = {id: 'x', name: 'SpaceXSI', color: '#ef4444', source: 'unofficial'};
     var GROK_ENDPOINT = 'https://cli-chat-proxy.grok.com/v1/billing?format=credits';
 
     function numberValue(value) {
@@ -750,7 +751,7 @@ function wickProvidersCore() {
             var cfg = resp?.config ?? resp;
             var percent = grokUsagePercent(cfg);
             if (percent == null)
-                throw new Error('Unexpected X subscription response shape (keys: ' +
+                throw new Error('Unexpected SpaceXSI response shape (keys: ' +
                     Object.keys(resp ?? {}).join(',') + ')');
 
             return usage({
@@ -783,7 +784,7 @@ function wickProvidersCore() {
     // allowance for the MCP tools (usageDetails: search-prime, web-reader, zread)
     // and is not a plan window, so it is not reported.
 
-    var ZAI_META = {id: 'zai', name: 'Z.ai (International)', color: '#3872e0', source: 'api'};
+    var ZAI_META = {id: 'zai', name: 'Z.ai', color: '#3872e0', source: 'api'};
     var ZAI_PATH = '/api/monitor/usage/quota/limit';
 
     function msToIso(ms) {
@@ -905,7 +906,7 @@ function wickProvidersCore() {
     //       weekly:  { status: 'ok',           percent: 0,   resetsAt: '2026-09-21T00:00:00.000Z' },
     //       monthly: { status: 'rate-limited', percent: 100, resetsAt: '2026-09-23T20:16:15.000Z' } } }
 
-    var OPENCODE_META = {id: 'opencode-go', name: 'OpenCode Go', color: '#7c3aed', source: 'api'};
+    var OPENCODE_META = {id: 'opencode-go', name: 'OpenCode', color: '#7c3aed', source: 'api'};
     var OPENCODE_URL = 'https://opencode.ai/zen/go/v1/usage';
 
     function normalizeOpencodeKey(value) {
@@ -969,7 +970,7 @@ function wickProvidersCore() {
     //                  "window_duration_mins":300}}}
     // (`resets_at` is a unix timestamp in seconds.)
 
-    var MUSE_META = {id: 'meta-muse', name: 'Meta Muse', color: '#0866FF', source: 'unofficial'};
+    var MUSE_META = {id: 'meta-muse', name: 'Muse', color: '#0866FF', source: 'unofficial'};
     var MUSE_MODEL = 'muse-spark-1.3';
     var MUSE_MIN_OUTPUT_TOKENS = 16;  // the API rejects max_output_tokens < 16
 
@@ -1333,133 +1334,9 @@ function wickProvidersCore() {
         });
     }
 
-    // --- Google Antigravity -------------------------------------------------------
-    // Shared Gemini Models quota for the Google AI plan, with a 5-hour
-    // window and a weekly window when available.
-    //
-    // Credentials: the agy CLI token file (preferred) or a pasted access token
-    // or refresh token. Access tokens are short-lived; a refresh token is
-    // exchanged at Google's token endpoint with the CLI's installed-app
-    // client. Wick does not write the token file back (agy owns that file,
-    // and Google does not rotate the refresh token).
-    //
-    // UNOFFICIAL: these endpoints are undocumented and may change.
-    //
-    // retrieveUserQuotaSummary shape (remainingFraction is remaining, 0–1):
-    //   { groups: [
-    //       { displayName: 'Gemini Models', buckets: [
-    //           { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.878,
-    //             resetTime: '2026-11-22T12:00:00Z' },
-    //           { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.9,
-    //             resetTime: '2026-11-28T00:00:00Z' } ] } ] }
-
-    var AGY_META = {id: 'antigravity', name: 'Antigravity (Gemini)', color: '#4285F4', source: 'unofficial'};
-    // agy 1.2 renamed the file; an upgraded install can have both, and the
-    // new name is the one the current CLI reads.
-    var AGY_TOKEN_PATHS = [
-        '/.gemini/antigravity-cli/jetski-standalone-oauth-token',
-        '/.gemini/antigravity-cli/antigravity-oauth-token',
-    ];
-    var AGY_TOKEN_URL = 'https://oauth2.googleapis.com/token';
-    // Public installed-app client embedded in the agy CLI. Refresh tokens
-    // from `agy` are bound to this client; it is not a user credential.
-    var AGY_CLIENT_ID = '1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com';
-    var AGY_CLIENT_SECRET = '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';
-    // The desktop app meters consumer Google AI plans on the daily host.
-    // The unprefixed host reports Gemini remainingFraction as 1.
-    var AGY_HOST = 'https://daily-cloudcode-pa.googleapis.com';
-    // Cloud Code can omit Gemini quota for the unversioned Antigravity client.
-    var AGY_USER_AGENT = 'antigravity/cli/1.5.13 (aidev_client)';
-    var AGY_MARGIN_MS = 5 * 60 * 1000;
-
-    function parseExpiryMs(value) {
-        if (value == null || value === '')
-            return 0;
-        if (typeof value === 'number')
-            return value > 1e12 ? value : value * 1000;
-        var n = Date.parse(String(value));
-        return Number.isFinite(n) ? n : 0;
-    }
-
-    // agy writes {"token": {access_token, refresh_token, expiry}}; some
-    // exports put those fields at the top level. Either shape is accepted.
-    function parseAntigravityAuth(doc) {
-        if (!doc || typeof doc !== 'object')
-            return null;
-        var token = doc.token && typeof doc.token === 'object' ? doc.token : doc;
-        var access = token.access_token ?? token.accessToken ?? null;
-        var refresh = token.refresh_token ?? token.refreshToken ?? null;
-        if (!access && !refresh)
-            return null;
-        return {
-            accessToken: access ? String(access) : null,
-            refreshToken: refresh ? String(refresh) : null,
-            expiresAt: parseExpiryMs(token.expiry ?? token.expiry_date ?? token.expires_at ?? token.expiresAt),
-        };
-    }
-
-    function antigravityFileAccount(ctx) {
-        function next(i) {
-            if (i >= AGY_TOKEN_PATHS.length)
-                return Promise.resolve(null);
-            return readJsonFile(ctx, AGY_TOKEN_PATHS[i]).then(function(doc) {
-                var acc = parseAntigravityAuth(doc);
-                if (acc)
-                    return acc;
-                return next(i + 1);
-            });
-        }
-        return next(0);
-    }
-
-    // A pasted secret is a refresh token (1//…), an access token, or a JSON
-    // dump of either auth shape above.
-    function pastedAntigravity(secret) {
-        var s = String(secret ?? '').trim();
-        if (!s)
-            return null;
-        if (s.charAt(0) === '{') {
-            try {
-                return parseAntigravityAuth(JSON.parse(s));
-            } catch (e) {
-                return null;
-            }
-        }
-        if (s.indexOf('1//') === 0)
-            return {accessToken: null, refreshToken: s, expiresAt: 0};
-        return {accessToken: s, refreshToken: null, expiresAt: 0};
-    }
-
-    function refreshAntigravity(ctx, refreshToken) {
-        return postForm(ctx, AGY_TOKEN_URL, {
-            grant_type: 'refresh_token',
-            client_id: AGY_CLIENT_ID,
-            client_secret: AGY_CLIENT_SECRET,
-            refresh_token: refreshToken,
-        }).then(function(resp) {
-            if (!resp.access_token)
-                throw new Error('Antigravity token refresh failed: ' + (resp.error ?? 'no access_token returned'));
-            return resp.access_token;
-        });
-    }
-
-    function remainingFraction(bucket) {
-        if (!bucket || bucket.disabled)
-            return null;
-        var raw = bucket.remainingFraction;
-        if (raw == null && bucket.remaining && typeof bucket.remaining === 'object')
-            raw = bucket.remaining.remainingFraction ?? bucket.remaining.remaining_fraction;
-        if (raw == null)
-            raw = bucket.remaining_fraction;
-        var n = Number(raw);
-        if (!Number.isFinite(n))
-            return null;
-        if (n < 0)
-            n = 0;
-        if (n > 1)
-            n = 1;
-        return n;
-    }
+    // --- Google Antigravity ---------------------------------------------------
+    // agy /usage returns account quota without exposing the CLI's credentials.
+    var AGY_META = {id: 'antigravity', name: 'Antigravity', color: '#4285F4', source: 'cli'};
 
     function resetIso(value) {
         if (!value)
@@ -1470,7 +1347,7 @@ function wickProvidersCore() {
         return new Date(n).toISOString();
     }
 
-    // {current, weekly}. remainingFraction is remaining quota (0–1); wick
+    // {current, weekly}. remaining_fraction is remaining quota (0–1); Wick
     // stores used percent, same as the other plan providers. A plan with no
     // 5-hour bucket (free tier) leaves current null.
     function parseAntigravitySummary(data) {
@@ -1484,14 +1361,14 @@ function wickProvidersCore() {
         groups.forEach(function(group) {
             (group?.buckets || []).forEach(function(bucket) {
                 // Bucket IDs identify the shared Gemini pool independently of group order.
-                var id = bucket?.bucketId ?? bucket?.id;
+                var id = bucket?.id;
                 if (id !== 'gemini-5h' && id !== 'gemini-weekly')
                     return;
-                var fraction = remainingFraction(bucket);
-                if (fraction == null)
+                var fraction = bucket.remaining_fraction;
+                if (bucket.disabled || !Number.isFinite(fraction) || fraction < 0 || fraction > 1)
                     return;
                 var used = Math.round((1 - fraction) * 100);
-                var reset = resetIso(bucket.resetTime ?? bucket.reset_time);
+                var reset = resetIso(bucket.reset_time);
                 if (id === 'gemini-5h' && !current)
                     current = window(null, null, used, reset, '5-hour window');
                 if (id === 'gemini-weekly' && !weekly)
@@ -1504,96 +1381,31 @@ function wickProvidersCore() {
         return {current: current, weekly: weekly};
     }
 
-    function tierName(tier) {
-        if (!tier)
-            return null;
-        if (typeof tier === 'string')
-            return tier;
-        return tier.name || tier.id || null;
-    }
-
-    // paidTier is the Google AI plan. currentTier is the Cloud Code API tier
-    // and stays "free-tier" for consumer accounts even on Pro or Ultra.
-    function antigravityPlan(load) {
-        if (!load)
-            return null;
-        return tierName(load.paidTier) || tierName(load.currentTier);
-    }
-
-    function agyPost(ctx, path, body, token) {
-        return postJson(ctx, AGY_HOST + path, JSON.stringify(body), {
-            Authorization: 'Bearer ' + token,
-            'Content-Type': 'application/json',
-            'User-Agent': AGY_USER_AGENT,
-        });
-    }
-
-    function projectIdOf(load) {
-        var project = load && load.cloudaicompanionProject;
-        if (project && typeof project === 'object')
-            project = project.id || project.name || null;
-        return typeof project === 'string' && project ? project : null;
-    }
-
-    function loadAntigravityQuota(ctx, token) {
-        return agyPost(ctx, '/v1internal:loadCodeAssist', {
-            metadata: {ideType: 'ANTIGRAVITY'},
-        }, token).then(function(load) {
-            var project = projectIdOf(load);
-            var body = project ? {project: project} : {};
-            return agyPost(ctx, '/v1internal:retrieveUserQuotaSummary', body, token).then(function(summary) {
-                var wins = parseAntigravitySummary(summary);
-                return usage({
-                    id: AGY_META.id,
-                    name: AGY_META.name,
-                    color: AGY_META.color,
-                    source: AGY_META.source,
-                    plan: antigravityPlan(load),
-                    current: wins.current,
-                    weekly: wins.weekly,
-                });
-            });
-        });
-    }
-
-    var AGY_NO_LOGIN = 'No Antigravity login: run `agy` once so Wick can reuse ~/.gemini/antigravity-cli/, or paste a refresh token.';
-
-    function antigravityToken(acc, ctx, forceRefresh) {
-        var stillValid = acc.accessToken && acc.expiresAt && (acc.expiresAt - AGY_MARGIN_MS) > Date.now();
-        if (!forceRefresh && acc.accessToken && (stillValid || !acc.refreshToken))
-            return Promise.resolve(acc.accessToken);
-        if (!acc.refreshToken)
-            throw new Error(AGY_NO_LOGIN);
-        return refreshAntigravity(ctx, acc.refreshToken);
-    }
-
-    // Prefer the CLI file. A pasted token is the fallback, including when the
-    // file exists but its refresh fails — same order as Codex.
     function antigravityFetch(ctx) {
-        var pasted = pastedAntigravity(ctx.secrets && ctx.secrets.antigravity);
-        return antigravityFileAccount(ctx).then(function(fileAcc) {
-            function run(acc) {
-                return antigravityToken(acc, ctx, false).then(function(token) {
-                    return loadAntigravityQuota(ctx, token);
-                }).catch(function(e) {
-                    // A file can claim the access token is still valid after
-                    // agy has rotated it. One refresh retry covers that 401.
-                    if (!acc.refreshToken || String(e && e.message).indexOf('HTTP 401') < 0)
-                        throw e;
-                    return antigravityToken(acc, ctx, true).then(function(token) {
-                        return loadAntigravityQuota(ctx, token);
-                    });
-                });
+        var unavailable = 'Antigravity quota unavailable: install agy, sign in, and check /usage.';
+        if (!ctx.readAntigravityQuota)
+            throw new Error(unavailable);
+
+        return ctx.readAntigravityQuota().then(function(text) {
+            if (!text)
+                throw new Error(unavailable);
+            var report;
+            try {
+                report = JSON.parse(text);
+            } catch (e) {
+                throw new Error(unavailable);
             }
-            if (fileAcc)
-                return run(fileAcc).catch(function(e) {
-                    if (!pasted)
-                        throw e;
-                    return run(pasted);
-                });
-            if (!pasted)
-                throw new Error(AGY_NO_LOGIN);
-            return run(pasted);
+            var wins = parseAntigravitySummary(report?.command?.data);
+            return usage({
+                id: AGY_META.id,
+                name: AGY_META.name,
+                color: AGY_META.color,
+                source: AGY_META.source,
+                current: wins.current,
+                weekly: wins.weekly,
+            });
+        }, function() {
+            throw new Error(unavailable);
         });
     }
 
@@ -1637,7 +1449,7 @@ function wickProvidersCore() {
     var KNOWN_IDS = ALL.map(function(p) { return p.id; });
 
     // Stored settings that predate a rename: 'supergrok' rows keep resolving
-    // as the X subscription row.
+    // as the SpaceXSI row.
     var LEGACY_IDS = {supergrok: 'x'};
 
     function normalizeId(id) {
@@ -1680,7 +1492,6 @@ function wickProvidersCore() {
         testables: {
             normalizeOpencodeKey: normalizeOpencodeKey,
             parseTokenPlanRemains: parseTokenPlanRemains,
-            parseAntigravityAuth: parseAntigravityAuth,
             parseAntigravitySummary: parseAntigravitySummary,
             parseClaudeUsage: parseClaudeUsage,
             musePercent: musePercent,

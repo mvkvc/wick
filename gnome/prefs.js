@@ -11,26 +11,26 @@ import {resolveOrder} from './src/providers/base.js';
 import * as secrets from './src/secrets.js';
 
 const PROVIDERS = [
-    {id: 'openai-codex', name: 'OpenAI Codex', secret: 'openai-codex',
+    {id: 'openai-codex', name: 'ChatGPT', secret: 'openai-codex', cliLogin: 'codex',
      hint: 'Paste a ChatGPT access token, OR run `codex login` so Wick can reuse ~/.codex/auth.json.'},
-    {id: 'claude', name: 'Claude', secret: 'claude',
+    {id: 'claude', name: 'Claude', secret: 'claude', cliLogin: 'claude',
      hint: 'Run `claude` and log in once so Wick can reuse (and refresh) ~/.claude/.credentials.json, or paste an access token.'},
-    {id: 'x', name: 'X subscription', secret: 'x',
+    {id: 'x', name: 'SpaceXSI', secret: 'x', cliLogin: 'grok',
      hint: 'Run `grok login` so Wick can reuse ~/.grok/auth.json, or paste an access token.'},
-    {id: 'zai', name: 'Z.ai / Zhipu', secret: 'zai',
+    {id: 'zai', name: 'Z.ai', secret: 'zai',
      hint: 'Paste your Z.ai coding-plan token (sent as-is, no "Bearer" prefix).'},
     {id: 'ollama', name: 'Ollama Cloud', secret: 'ollama',
      hint: 'Paste your Ollama API key (from ollama.com/settings/keys).'},
-    {id: 'opencode-go', name: 'OpenCode Go', secret: 'opencode-go',
+    {id: 'opencode-go', name: 'OpenCode', secret: 'opencode-go',
      hint: 'Run `opencode auth login` and paste the opencode-go API key (sk-..., also in ~/.local/share/opencode/auth.json), or copy it from the console workspace Keys page.'},
-    {id: 'meta-muse', name: 'Meta Muse', secret: 'meta-muse',
+    {id: 'meta-muse', name: 'Muse', secret: 'meta-muse', cliLogin: 'muse',
      hint: 'Run `muse login` once and Wick reuses the key from ~/.config/muse/auth.json — or paste a Meta API key (LLM|…). Requires a Muse Code subscription plan.'},
     {id: 'minimax', name: 'MiniMax', secret: 'minimax',
      hint: 'Paste your API key from platform.minimax.io — sent as-is to the official quota endpoint; problems surface verbatim.'},
-    {id: 'devin', name: 'Devin', secret: 'devin',
+    {id: 'devin', name: 'Devin', secret: 'devin', cliLogin: 'devin',
      hint: 'Run `devin auth login` once and Wick reuses ~/.local/share/devin/credentials.toml — or paste a Devin session token / `cog_` personal access token.'},
-    {id: 'antigravity', name: 'Antigravity (Gemini)', secret: 'antigravity',
-     hint: 'Run `agy` once so Wick can reuse ~/.gemini/antigravity-cli/, or paste a refresh token (1//…) or an access token.'},
+    {id: 'antigravity', name: 'Antigravity',
+     hint: 'Sign in with agy. Wick reads quota from agy /usage.'},
 ];
 
 export default class WickPrefs extends ExtensionPreferences {
@@ -128,13 +128,19 @@ export default class WickPrefs extends ExtensionPreferences {
     }
 
     _makeLoginRow(settings, p) {
+        if (!p.secret)
+            return new Adw.ActionRow({title: p.name, subtitle: p.hint});
+
         const row = new Adw.ExpanderRow({title: p.name});
         row.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
 
         const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6, margin_top: 6, margin_bottom: 6, margin_start: 12, margin_end: 12});
         row.add_row(box);
 
-        const entry = new Gtk.PasswordEntry({placeholder_text: 'Paste token or API key…', show_peek_icon: true});
+        const entry = new Gtk.PasswordEntry({
+            placeholder_text: p.cliLogin ? `optional - uses ${p.cliLogin} login` : 'Paste token or API key…',
+            show_peek_icon: true,
+        });
         const existing = secrets.lookup(p.secret);
         if (existing)
             entry.secondary_icon_name = 'emblem-ok-symbolic';

@@ -1,6 +1,7 @@
 // Wick — lifecycle: builds the indicator, runs periodic refreshes, and wires
 // settings changes (provider order / enabled set) to re-renders.
 import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
@@ -8,6 +9,25 @@ import {Indicator} from './src/indicator.js';
 import {resolveOrder, byId, normalizeId} from './src/providers/base.js';
 import {request} from './src/http.js';
 import * as secrets from './src/secrets.js';
+
+function readAntigravityQuota() {
+    return new Promise((resolve, reject) => {
+        const launcher = new Gio.SubprocessLauncher({
+            flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
+        });
+        launcher.set_cwd(GLib.get_home_dir());
+        const process = launcher.spawnv(['timeout', '20s', 'agy', '-p', '/usage',
+            '--output-format', 'json', '--log-file', '/dev/null', '--print-timeout', '15s']);
+        process.communicate_utf8_async(null, null, (child, result) => {
+            try {
+                const [, stdout] = child.communicate_utf8_finish(result);
+                resolve(child.get_successful() ? stdout : '');
+            } catch (e) {
+                reject(e);
+            }
+        });
+    });
+}
 
 // Sync read for the shared core's ctx.readFile (CLI auth files: tiny, and
 // the old provider modules read them synchronously too). Missing file → ''.
@@ -118,13 +138,13 @@ export default class WickExtension extends Extension {
                 'meta-muse': secrets.lookup('meta-muse'),
                 minimax: secrets.lookup('minimax'),
                 devin: secrets.lookup('devin'),
-                antigravity: secrets.lookup('antigravity'),
             },
             settings: {
                 zaiHost: this._settings.get_string('zai-host'),
             },
             request,
             readFile: path => Promise.resolve(readFileSync(path)),
+            readAntigravityQuota,
             persist: persistFile,
         };
     }

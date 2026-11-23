@@ -127,6 +127,8 @@ PlasmoidItem {
             home: root.home,
             secrets: {},
             readFile: root.readFile,
+            readAntigravityQuota: () => root.runCommand(
+                "sh -c 'cd \"$HOME\" && exec timeout 20s agy -p /usage --output-format json --log-file /dev/null --print-timeout 15s 2>/dev/null'"),
             persist: root.persistFile,
         };
     }

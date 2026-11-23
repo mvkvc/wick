@@ -63,8 +63,10 @@ PlasmaExtras.Representation {
                 spacing: Kirigami.Units.largeSpacing
 
                 PlasmaComponents3.Label {
+                    Layout.fillWidth: true
                     visible: root.usages.length === 0
-                    text: "No providers configured.\nOpen Wick settings to add one."
+                    text: "Open settings to add a provider."
+                    wrapMode: Text.WordWrap
                     color: Kirigami.Theme.disabledTextColor
                 }
 
@@ -88,7 +90,7 @@ PlasmaExtras.Representation {
                                 + (section.usage.entryLabel
                                     ? " (" + section.usage.entryLabel + ")" : "")
                                 + (section.usage.plan ? " · " + section.usage.plan : "")
-                                + "  (" + section.usage.source + ")"
+                            textFormat: Text.PlainText
                             font.bold: true
                             elide: Text.ElideRight
                         }
@@ -96,6 +98,7 @@ PlasmaExtras.Representation {
                             Layout.fillWidth: true
                             visible: !!section.usage.error
                             text: "⚠ " + (section.usage.error ?? "")
+                            textFormat: Text.PlainText
                             color: Kirigami.Theme.disabledTextColor
                             wrapMode: Text.WordWrap
                         }
@@ -105,7 +108,7 @@ PlasmaExtras.Representation {
                                 required property var modelData
                                 Layout.fillWidth: true
                                 text: modelData.text
-                                elide: Text.ElideRight
+                                wrapMode: Text.WordWrap
                             }
                         }
                     }
@@ -125,12 +128,12 @@ PlasmaExtras.Representation {
             }
             PlasmaComponents3.Button {
                 icon.name: "configure"
-                text: "Configure…"
+                text: "Settings"
                 onClicked: root.configureRequested()
             }
             PlasmaComponents3.Button {
                 icon.name: "view-refresh"
-                text: "Refresh now"
+                text: "Refresh"
                 onClicked: root.refreshRequested()
             }
         }

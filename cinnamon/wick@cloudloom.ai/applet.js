@@ -7,6 +7,7 @@ const Extension = imports.ui.extension;
 const PopupMenu = imports.ui.popupMenu;
 const Settings = imports.ui.settings;
 const GLib = imports.gi.GLib;
+const Gio = imports.gi.Gio;
 const St = imports.gi.St;
 
 const BAR_WIDTH = 8;
@@ -14,6 +15,25 @@ const BAR_HEIGHT = 18;
 const WINDOW_KEYS = ['current', 'weekly', 'monthly'];
 const WINDOW_FALLBACK = {current: '5h', weekly: 'Weekly', monthly: 'Monthly'};
 const WINDOW_SHORT = {current: '5h', weekly: 'Wk', monthly: 'Mo'};
+
+function readAntigravityQuota() {
+    return new Promise((resolve, reject) => {
+        const launcher = new Gio.SubprocessLauncher({
+            flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
+        });
+        launcher.set_cwd(GLib.get_home_dir());
+        const process = launcher.spawnv(['timeout', '20s', 'agy', '-p', '/usage',
+            '--output-format', 'json', '--log-file', '/dev/null', '--print-timeout', '15s']);
+        process.communicate_utf8_async(null, null, (child, result) => {
+            try {
+                const [, stdout] = child.communicate_utf8_finish(result);
+                resolve(child.get_successful() ? stdout : '');
+            } catch (e) {
+                reject(e);
+            }
+        });
+    });
+}
 
 function decodeBytes(bytes) {
     if (!bytes)
@@ -178,6 +198,7 @@ var WickApplet = class WickApplet extends Applet.Applet {
                 settings: settings,
                 request: this._request,
                 readFile: path => Promise.resolve(readFileSync(path)),
+                readAntigravityQuota,
                 persist: persistFile,
             });
         })).then(results => {

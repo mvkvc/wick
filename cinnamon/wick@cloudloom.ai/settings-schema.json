@@ -43,7 +43,7 @@
     },
     "providers-help": {
         "type": "label",
-        "description": "Start empty. Add the providers you use; the same provider can be added more than once (give each a label). Codex, Claude, the X subscription, Meta Muse, Devin, and Antigravity reuse the CLI login file when the token is left empty. Tokens are stored in the applet config in plain text."
+        "description": "Start empty. Add the providers you use; the same provider can be added more than once (give each a label). Codex, Claude, SpaceXSI, Muse, and Devin reuse the CLI login file when the token is left empty. For Antigravity, sign in with agy and leave the token field empty. Tokens are stored in the applet config in plain text."
     },
     "provider-entries": {
         "type": "list",
@@ -55,16 +55,16 @@
                 "type": "string",
                 "default": "openai-codex",
                 "options": {
-                    "OpenAI Codex": "openai-codex",
+                    "Antigravity": "antigravity",
+                    "ChatGPT": "openai-codex",
                     "Claude": "claude",
-                    "X subscription": "x",
-                    "Z.ai / Zhipu": "zai",
-                    "Ollama Cloud": "ollama",
-                    "OpenCode Go": "opencode-go",
-                    "Meta Muse": "meta-muse",
-                    "MiniMax": "minimax",
                     "Devin": "devin",
-                    "Antigravity (Gemini)": "antigravity"
+                    "MiniMax": "minimax",
+                    "Muse": "meta-muse",
+                    "Ollama Cloud": "ollama",
+                    "OpenCode": "opencode-go",
+                    "SpaceXSI": "x",
+                    "Z.ai": "zai"
                 }
             },
             {"id": "label", "title": "Label", "type": "string", "default": ""},

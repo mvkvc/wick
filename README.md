@@ -11,9 +11,9 @@ Three frontends, one shared set of provider endpoints:
 | [`cinnamon/`](cinnamon/) | Cinnamon applet (CJS, libsoup 3) — Cinnamon 6.0+ |
 | [`shared/`](shared/) | the provider core (one implementation of every provider's endpoints and parsing), packaged into each frontend |
 
-All three support **OpenAI Codex**, **Claude** (Pro / Max), **X subscription** (Grok, formerly SuperGrok), **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Meta Muse**, **MiniMax**, **Devin**, and **Google Antigravity**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
+All three support **ChatGPT**, **Claude** (Pro / Max), **SpaceXSI** (Grok, formerly SuperGrok), **Z.ai**, **Ollama Cloud**, **OpenCode**, **Muse**, **MiniMax**, **Devin**, and **Google Antigravity**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
 
-> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the Claude Code usage endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, the Devin quota endpoints, and the Antigravity quota endpoints use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
+> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the Claude Code usage endpoint, the SpaceXSI billing endpoint, the OpenCode Go usage endpoint, the Muse usage frame, and the Devin quota endpoints use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
 
 ## Behavior (all three frontends)
 
@@ -24,7 +24,7 @@ All three support **OpenAI Codex**, **Claude** (Pro / Max), **X subscription** (
 
 ## Per-provider setup
 
-### OpenAI Codex (unofficial)
+### ChatGPT (unofficial)
 Easiest: run `codex login` once — Wick reuses the CLI's own token at `~/.codex/auth.json`, no paste needed. Alternatively, paste a ChatGPT `accessToken`. Data comes from the internal `chatgpt.com/backend-api/wham/usage` endpoint the Codex CLI itself uses.
 
 ### Claude (Pro / Max) (unofficial)
@@ -32,7 +32,7 @@ Easiest: run `claude` and log in once — Wick reuses the OAuth credentials at `
 
 Data comes from the same internal `api.anthropic.com/api/oauth/usage` endpoint the CLI's `/usage` view uses: the 5-hour session window and the weekly all-models window, each with its reset time, plus the plan label from the credential file. When the access token has expired Wick refreshes it with Claude Code's own OAuth client and writes the rotated credentials back to `~/.claude/.credentials.json` (owner-only permissions). Claude rotates the refresh token on every exchange, so leave the CLI login file in place; a pasted token is only a fallback.
 
-### Z.ai / Zhipu (official API)
+### Z.ai (official API)
 Paste your coding-plan token (the same one your coding client uses). Sent as-is (no `Bearer` prefix). Choose the host in settings: `api.z.ai` (international) or `open.bigmodel.cn` (mainland). Returns real `percentage` values for the plan's two quotas: the 5-hour window and the weekly window. The endpoint also reports a monthly `TIME_LIMIT` row, but that is the MCP tool-call allowance (search / web-reader / zread), not a plan window, so Wick does not show it.
 
 ### Ollama Cloud (official API)
@@ -42,23 +42,23 @@ Ollama exposes a usage endpoint at `/api/usage`; Wick calls it with an API key:
 
 Usage is reported as a session (5h) window plus weekly usage.
 
-### OpenCode Go (unofficial API)
+### OpenCode (unofficial API)
 Wick calls the zen gateway's usage endpoint (`opencode.ai/zen/go/v1/usage`) with your opencode-go API key:
 1. Run `opencode auth login` — the key lands in `~/.local/share/opencode/auth.json` under `opencode-go` (or copy it from the console workspace **Keys** page).
-2. Paste the `sk-...` key into the OpenCode Go row in settings.
+2. Paste the `sk-...` key into the OpenCode row in settings.
 
 Caps shown: 5h = $12, weekly = $30, monthly = $60 (dollar-equivalent usage).
 
 > Before Sep 2026 this provider scraped the workspace dashboard with the browser `auth` cookie; the site redesign moved login to auth.opencode.ai and broke that, so it now uses the endpoint above.
 
-### X subscription (unofficial)
+### SpaceXSI (unofficial)
 The plan used to be called SuperGrok; x.ai folded it into X, so that's what Wick shows it as now — the config id is `x`, and stored `supergrok` ids in existing settings keep resolving to the same row. The billing surface and login flow are unchanged:
 
 Easiest: run `grok login` once — Wick reuses the CLI's own OAuth token at `~/.grok/auth.json`, no paste needed. Alternatively, paste an x.ai access token.
 
 Data comes from the `cli-chat-proxy.grok.com/v1/billing?format=credits` endpoint the grok CLI uses: the shared weekly usage-pool percent shown in grok.com → Settings → Usage, plus its reset time. There is no separate 5-hour or monthly window. Note: x.ai rotates the refresh token on every exchange, so Wick writes the rotated token back to `~/.grok/auth.json` after refreshing (the race window with the CLI is tiny — Wick only refreshes when the token is expired and the CLI refreshes on its own use).
 
-### Meta Muse (unofficial)
+### Muse (unofficial)
 Easiest: run `muse login` once — Wick reuses the API key at `~/.config/muse/auth.json`, no paste needed. Alternatively, paste a Meta API key (`LLM|…`). Requires a Muse Code subscription plan on the account.
 
 Meta exposes no usage API — the CLI receives usage **in-band**, as a `response.subscription_usage` frame inside the SSE stream of its own model requests. Wick sends the same minimal request (16 output tokens, the API minimum) to `api.meta.ai/v1/responses` on each refresh and reads the frame: the 5-hour window percent (and its duration) plus the weekly percent, each with a reset time. The probe is token-weighted and negligible (24 tokens per check; verified not to move the window percent). Accounts without a subscription receive no frame — Wick shows an error instead of numbers.
@@ -76,12 +76,10 @@ Easiest: run `devin auth login` once — Wick reuses the CLI's own session token
 
 Data comes from the same internal billing endpoints the Devin web app uses: `/{org}/billing/quota/usage` for the daily and weekly ACU quota percentages, plus `/{org}/billing/status` for the plan name. The daily window is omitted when Devin hides it (as on the Max plan, which only reports the weekly window). Accounts on credit-based billing without a quota allocation show an error instead of numbers.
 
-### Google Antigravity (Gemini, unofficial)
-The Antigravity (Gemini) row tracks the shared Gemini Models quota for the account’s Google AI plan. It shows a 5-hour window and a weekly window when available. On weekly-only plans, the bar uses the weekly window. The popup title also shows the plan name, such as Google AI Pro.
+### Google Antigravity
+The Antigravity row tracks the shared Gemini Models quota for the account’s Google AI plan. It shows a 5-hour window and a weekly window when available. On weekly-only plans, the bar uses the weekly window.
 
-Easiest: run `agy` once so it writes `~/.gemini/antigravity-cli/jetski-standalone-oauth-token` (or the older `antigravity-oauth-token`). Wick refreshes that access token itself and does not write the file back. Alternatively, paste a refresh token (`1//…`) or an access token.
-
-On a desktop session `agy` may keep the login only in the OS keyring and leave no token file. Paste a refresh token in that case.
+Sign in with `agy`. Wick runs `agy /usage` in JSON mode, so the CLI can use its existing desktop keyring login.
 
 ## Frontend details
 
@@ -134,7 +132,7 @@ Then right-click the panel → **Add Widgets** → search for **Wick**. Click th
 Notes:
 
 - **Requirement**: Plasma 6 keeps the QML dataengine API (CLI auth-file reads and token write-back) only in the compat package — make sure `kdePackages.plasma5support` is in `environment.systemPackages` so plasmashell can import `org.kde.plasma.plasma5support`. Without it the widget fails to load with `PlasmaCore.DataSource is not a type`-style errors.
-- **Credentials**: Codex / Claude / Grok / Meta Muse / Devin / Antigravity reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
+- **Credentials**: Codex / Claude / Grok / Muse / Devin reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
 - Grok's rotated refresh token is written back to `~/.grok/auth.json`, and Claude's rotated OAuth credentials to `~/.claude/.credentials.json`, by shelling out once per refresh (base64 round-trip through the executable data engine; rewritten files are owner-only).
 - Each refresh logs one summary line to the journal (`journalctl --user -u plasma-plasmashell | grep 'wick:'`) — per-provider percents or errors; the only debug surface a plasmoid has.
 - Layout:
@@ -166,7 +164,7 @@ Requirements: Cinnamon 6.0 or newer. That release pins Soup 3 in the desktop pro
 
 Notes:
 
-- **Credentials**: Codex / the X subscription / Meta Muse / Devin reuse the same CLI auth files as the other frontends when the token cell is left empty. Pasted tokens are stored in the applet's config file (`~/.config/cinnamon/spices/wick@cloudloom.ai/`) in **plain text** — the settings list has no password cell. Fine for a personal machine.
+- **Credentials**: Codex / SpaceXSI / Muse / Devin reuse the same CLI auth files as the other frontends when the token cell is left empty. Pasted tokens are stored in the applet's config file (`~/.config/cinnamon/spices/wick@cloudloom.ai/`) in **plain text** — the settings list has no password cell. Fine for a personal machine.
 - The Z.ai host (international or mainland) is one setting for every Z.ai row.
 - Each refresh logs one summary line through `global.log`. It shows up in Looking Glass (Melange) and in the Cinnamon session log.
 - Layout:
@@ -183,4 +181,4 @@ cinnamon/wick@cloudloom.ai/
 
 ## Known limitations
 
-- The Codex endpoint, the Claude Code usage endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, the Devin quota endpoints, and the Antigravity quota endpoints are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.
+- The Codex endpoint, the Claude Code usage endpoint, the SpaceXSI billing endpoint, the OpenCode Go usage endpoint, the Muse usage frame, and the Devin quota endpoints are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.

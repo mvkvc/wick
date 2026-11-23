@@ -25,10 +25,15 @@ KCM.SimpleKCM {
     property var cfg_providerEntries: []
 
     readonly property var providerMeta: Providers.all().map(p => ({
-        id: p.id, name: p.name, source: p.source,
-        optional: p.id === 'openai-codex' || p.id === 'claude' || p.id === 'x' || p.id === 'meta-muse' ||
-                  p.id === 'devin' || p.id === 'antigravity',
-    }))
+        id: p.id, name: p.name,
+        cliLogin: {
+            'openai-codex': 'codex',
+            'claude': 'claude',
+            'x': 'grok',
+            'meta-muse': 'muse',
+            'devin': 'devin',
+        }[p.id],
+    })).sort((a, b) => a.name.localeCompare(b.name))
 
     function metaById(id) {
         return providerMeta.find(m => m.id === id) ?? null;
@@ -59,7 +64,7 @@ KCM.SimpleKCM {
     }
 
     function addEntry() {
-        // Always start new rows on the first provider (OpenAI Codex); the
+        // Always start new rows on the first provider (ChatGPT); the
         // dropdown is right there to change it.
         page.replaceEntries(page.entries.concat([
             {type: Providers.KNOWN_IDS[0], token: "", label: ""}]));
@@ -125,20 +130,17 @@ KCM.SimpleKCM {
         }
 
         QQC2.Label {
-            text: "Providers — start empty: add the ones you use, log in, and " +
-                  "order with the arrows. The same provider can be added more " +
-                  "than once (e.g. two Z.ai plans); give each a label to tell " +
-                  "them apart. Codex / Claude / Grok / Muse / Devin / Antigravity prefer the CLI's own " +
-                  "login file; the field is a fallback."
-            wrapMode: Text.WordWrap
             Layout.fillWidth: true
-            color: Kirigami.Theme.disabledTextColor
+            text: "Providers"
+            font.bold: true
         }
 
         QQC2.Label {
-            visible: page.entries.length === 0
-            text: "No providers configured yet — add one below."
             Layout.fillWidth: true
+            text: page.entries.length === 0
+                ? "Add a provider to show its usage in Wick."
+                : "Use the arrows to reorder providers. Add labels to tell multiple accounts apart."
+            wrapMode: Text.WordWrap
             color: Kirigami.Theme.disabledTextColor
         }
 
@@ -158,12 +160,13 @@ KCM.SimpleKCM {
                 QQC2.ComboBox {
                     id: typeBox
                     textRole: "name"
+                    Accessible.name: "Provider"
                     model: page.providerMeta
                     // Index computed from the model array directly — NOT
                     // ComboBox.indexOfValue(): that binding has no tracked
                     // dependency on `model`, evaluates once before the model
                     // is ready, and stuck every row on the first entry
-                    // (Codex). page.providerMeta is referenced explicitly, so
+                    // in the dropdown. page.providerMeta is referenced explicitly, so
                     // the binding re-evaluates properly.
                     currentIndex: {
                         const idx = page.providerMeta.findIndex(
@@ -182,27 +185,34 @@ KCM.SimpleKCM {
                 QQC2.TextField {
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                     placeholderText: "Label (optional)"
+                    Accessible.name: "Provider label"
                     text: row.modelData.label
                     onTextEdited: page.setEntryField(row.index, "label", text)
                 }
                 QQC2.TextField {
                     Layout.fillWidth: true
+                    visible: row.modelData.type !== 'antigravity'
                     echoMode: TextInput.Password
-                    placeholderText: row.modelData.type === 'devin'
-                        ? "optional — uses the Devin CLI login"
-                        : row.meta.optional
-                        ? "optional — uses the CLI login"
+                    Accessible.name: "Provider token or API key"
+                    placeholderText: row.meta.cliLogin
+                        ? "optional - uses " + row.meta.cliLogin + " login"
                         : {
                             'zai': "coding-plan token",
-                            'ollama': "API key from ollama.com/settings/keys",
-                            'opencode-go': "opencode-go API key (sk-…)",
-                            'minimax': "API key from platform.minimax.io",
+                            'ollama': "Ollama API key",
+                            'opencode-go': "OpenCode API key (sk-…)",
+                            'minimax': "MiniMax API key",
                         }[row.modelData.type] ?? ""
                     text: row.modelData.token
                     onTextEdited: page.setEntryField(row.index, "token", text)
                 }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    visible: row.modelData.type === 'antigravity'
+                    text: "Sign in with agy"
+                }
                 QQC2.ToolButton {
                     icon.name: "go-up"
+                    Accessible.name: "Move provider up"
                     enabled: row.index > 0
                     onClicked: page.move(row.index, row.index - 1)
                     QQC2.ToolTip.text: "Move up"
@@ -210,6 +220,7 @@ KCM.SimpleKCM {
                 }
                 QQC2.ToolButton {
                     icon.name: "go-down"
+                    Accessible.name: "Move provider down"
                     enabled: row.index < page.entries.length - 1
                     onClicked: page.move(row.index, row.index + 1)
                     QQC2.ToolTip.text: "Move down"
@@ -217,6 +228,7 @@ KCM.SimpleKCM {
                 }
                 QQC2.ToolButton {
                     icon.name: "list-remove"
+                    Accessible.name: "Remove provider"
                     onClicked: page.removeEntry(row.index)
                     QQC2.ToolTip.text: "Remove"
                     QQC2.ToolTip.visible: hovered
