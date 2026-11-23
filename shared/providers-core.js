@@ -497,12 +497,22 @@ function wickProvidersCore() {
                 name: CODEX_META.name,
                 color: CODEX_META.color,
                 source: CODEX_META.source,
-                plan: data.plan_type ?? null,
+                plan: codexPlanName(data.plan_type),
                 current: buckets.current,
                 weekly: buckets.weekly,
                 monthly: buckets.monthly,
             });
         });
+    }
+
+    function codexPlanName(plan) {
+        if (typeof plan !== 'string' || !plan)
+            return null;
+        if (plan.toLowerCase() === 'prolite')
+            return 'Pro Lite';
+        if (/^(free|go|plus|pro|team|business|enterprise|edu)$/i.test(plan))
+            return plan[0].toUpperCase() + plan.slice(1).toLowerCase();
+        return plan;
     }
 
     // --- Claude (Pro / Max) ---------------------------------------------------------
@@ -691,6 +701,7 @@ function wickProvidersCore() {
 
     var X_META = {id: 'x', name: 'SpaceXSI', color: '#ef4444', source: 'unofficial'};
     var GROK_ENDPOINT = 'https://cli-chat-proxy.grok.com/v1/billing?format=credits';
+    var GROK_SETTINGS_URL = 'https://cli-chat-proxy.grok.com/v1/settings';
 
     function numberValue(value) {
         if (value && typeof value === 'object')
@@ -742,12 +753,18 @@ function wickProvidersCore() {
             if (!token)
                 throw new Error('No Grok login: run `grok login` or paste an access token in Wick settings.');
 
-            return getJson(ctx, GROK_ENDPOINT, {
+            var headers = {
                 Authorization: 'Bearer ' + token,
                 Accept: 'application/json',
                 'x-xai-token-auth': 'xai-grok-cli',
-            });
-        }).then(function(resp) {
+            };
+            return Promise.all([
+                getJson(ctx, GROK_ENDPOINT, headers),
+                getJson(ctx, GROK_SETTINGS_URL, headers).catch(function() { return null; }),
+            ]);
+        }).then(function(responses) {
+            var resp = responses[0];
+            var tier = responses[1]?.subscription_tier_display ?? responses[1]?.subscription_tier;
             var cfg = resp?.config ?? resp;
             var percent = grokUsagePercent(cfg);
             if (percent == null)
@@ -759,6 +776,7 @@ function wickProvidersCore() {
                 name: X_META.name,
                 color: X_META.color,
                 source: X_META.source,
+                plan: typeof tier === 'string' ? tier.trim() || null : null,
                 weekly: window(null, null, percent,
                     cfg?.currentPeriod?.end ?? cfg?.current_period?.end ??
                         cfg?.billingPeriodEnd ?? cfg?.billing_period_end ?? null, 'Weekly'),
@@ -875,7 +893,13 @@ function wickProvidersCore() {
             return Promise.reject(new Error(
                 'No Ollama API key: paste your key from ollama.com/settings/keys in Wick settings.'));
 
-        return getJson(ctx, OLLAMA_URL, {Authorization: 'Bearer ' + key}).then(function(data) {
+        var headers = {Authorization: 'Bearer ' + key};
+        return Promise.all([
+            getJson(ctx, OLLAMA_URL, headers),
+            postJson(ctx, 'https://ollama.com/api/me', '{}', headers).catch(function() { return null; }),
+        ]).then(function(responses) {
+            var data = responses[0];
+            var tier = responses[1]?.Plan ?? responses[1]?.plan;
             var limits = data?.limits ?? {};
             var session = limits.session;
             var weekly = limits.weekly;
@@ -885,6 +909,7 @@ function wickProvidersCore() {
                 name: OLLAMA_META.name,
                 color: OLLAMA_META.color,
                 source: OLLAMA_META.source,
+                plan: typeof tier === 'string' && tier ? tier[0].toUpperCase() + tier.slice(1) : null,
                 current: session
                     ? window(null, null, fracToPercent(session.usage), null, 'Session (5h)')
                     : null,
@@ -923,10 +948,8 @@ function wickProvidersCore() {
         return key;
     }
 
-    function opencodeWindow(w, cap, label) {
-        if (!w)
-            return null;
-        return window(null, cap, w.percent ?? null, w.resetsAt ?? null, label, 'usd');
+    function opencodeWindow(w, label) {
+        return window(null, null, w.percent ?? null, w.resetsAt ?? null, label);
     }
 
     function opencodeFetch(ctx) {
@@ -942,10 +965,9 @@ function wickProvidersCore() {
                 name: OPENCODE_META.name,
                 color: OPENCODE_META.color,
                 source: OPENCODE_META.source,
-                plan: 'Go',
-                current: opencodeWindow(windows.rolling, 12, '5-hour window'),
-                weekly: opencodeWindow(windows.weekly, 30, 'Weekly'),
-                monthly: opencodeWindow(windows.monthly, 60, 'Monthly'),
+                current: opencodeWindow(windows.rolling, '5-hour window'),
+                weekly: opencodeWindow(windows.weekly, 'Weekly'),
+                monthly: opencodeWindow(windows.monthly, 'Monthly'),
             });
         });
     }

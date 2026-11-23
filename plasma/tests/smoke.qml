@@ -231,16 +231,20 @@ TestCase {
                 return Promise.resolve({status: 200, text: JSON.stringify(
                     opts.method === 'POST'
                         ? {access_token: 'fresh-access', refresh_token: 'rotated-refresh', expires_in: 3600}
+                        : opts.url.endsWith('/settings')
+                        ? {subscription_tier_display: 'SuperGrok'}
                         : {config: {creditUsagePercent: 19}})});
             }
         }).then(r => { result = r; });
         tryVerify(() => result !== null, 10000);
         compare(result.error, null);
         compare(result.windows.weekly.percent, 19);
-        compare(requests.length, 2);
+        compare(result.plan, 'SuperGrok');
+        compare(requests.length, 3);
         compare(requests[0].url, 'https://auth.x.ai/oauth2/token');
         verify(requests[0].body.includes('refresh_token=refresh%2Btoken'));
         compare(requests[1].headers.Authorization, 'Bearer fresh-access');
+        compare(requests[2].headers.Authorization, 'Bearer fresh-access');
         compare(persisted['https://auth.x.ai::test'].refresh_token, 'rotated-refresh');
     }
 

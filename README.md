@@ -47,7 +47,7 @@ Wick calls the zen gateway's usage endpoint (`opencode.ai/zen/go/v1/usage`) with
 1. Run `opencode auth login` — the key lands in `~/.local/share/opencode/auth.json` under `opencode-go` (or copy it from the console workspace **Keys** page).
 2. Paste the `sk-...` key into the OpenCode row in settings.
 
-Caps shown: 5h = $12, weekly = $30, monthly = $60 (dollar-equivalent usage).
+Wick shows the usage percentages and reset times reported by OpenCode. The usage response available to Wick does not identify Go versus Go Plus.
 
 > Before Sep 2026 this provider scraped the workspace dashboard with the browser `auth` cookie; the site redesign moved login to auth.opencode.ai and broke that, so it now uses the endpoint above.
 
