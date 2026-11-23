@@ -26,7 +26,7 @@ KCM.SimpleKCM {
 
     readonly property var providerMeta: Providers.all().map(p => ({
         id: p.id, name: p.name, source: p.source,
-        optional: p.id === 'openai-codex' || p.id === 'x' || p.id === 'meta-muse' ||
+        optional: p.id === 'openai-codex' || p.id === 'claude' || p.id === 'x' || p.id === 'meta-muse' ||
                   p.id === 'devin' || p.id === 'antigravity',
     }))
 
@@ -128,7 +128,7 @@ KCM.SimpleKCM {
             text: "Providers — start empty: add the ones you use, log in, and " +
                   "order with the arrows. The same provider can be added more " +
                   "than once (e.g. two Z.ai plans); give each a label to tell " +
-                  "them apart. Codex / Grok / Muse / Devin / Antigravity prefer the CLI's own " +
+                  "them apart. Codex / Claude / Grok / Muse / Devin / Antigravity prefer the CLI's own " +
                   "login file; the field is a fallback."
             wrapMode: Text.WordWrap
             Layout.fillWidth: true

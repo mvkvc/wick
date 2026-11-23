@@ -26,15 +26,16 @@ TestCase {
         // Removed providers are dropped: MiMo's cookie flow, DeepSeek's balance row.
         verify(!order.includes("xiaomi-mimo"));
         verify(!order.includes("deepseek"));
-        compare(order.length, 9);
+        compare(order.length, 10);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
         verify(Providers.KNOWN_IDS.includes("devin"));
         verify(Providers.KNOWN_IDS.includes("antigravity"));
+        verify(Providers.KNOWN_IDS.includes("claude"));
         verify(!Providers.KNOWN_IDS.includes("xiaomi-mimo"));
         verify(!Providers.KNOWN_IDS.includes("deepseek"));
         // Legacy id: stored 'supergrok' rows resolve as the X subscription.
-        compare(Providers.resolveOrder(["supergrok"]).length, 9);
+        compare(Providers.resolveOrder(["supergrok"]).length, 10);
         verify(Providers.resolveOrder(["supergrok"]).includes("x"));
         compare(Providers.byId("supergrok").id, "x");
     }
@@ -185,6 +186,37 @@ TestCase {
         verify(weeklyOnly.current === null);
         compare(weeklyOnly.weekly.percent, 0);
         compare(weeklyOnly.weekly.label, "Weekly");
+
+        // Claude: current `limits` array wins over the legacy five_hour /
+        // seven_day objects; only plan-wide kinds feed the two slots.
+        const claude = T.parseClaudeUsage({
+            limits: [
+                {kind: "session", percent: 22, resets_at: "2026-11-17T17:20:00.422163+00:00"},
+                {kind: "weekly_all", percent: 3, resets_at: "2026-11-23T20:00:00.422186+00:00"},
+                {kind: "weekly_scoped", percent: 59, resets_at: "2026-11-23T20:00:00Z",
+                 scope: {model: {display_name: "Fable"}}},
+            ],
+            five_hour: {utilization: 99, resets_at: "2026-01-01T00:00:00Z"},
+        });
+        compare(claude.current.percent, 22);
+        compare(claude.weekly.percent, 3);
+        compare(claude.current.resetsAt, "2026-11-17T17:20:00.422163+00:00");
+
+        // Legacy payloads used 0–1 utilization fractions.
+        const legacyClaude = T.parseClaudeUsage({
+            five_hour: {utilization: 0.42, resets_at: "2026-06-27T17:00:00Z"},
+            seven_day: {utilization: 0.91, resets_at: "2026-07-04T17:00:00Z"},
+        });
+        compare(legacyClaude.current.percent, 42);
+        compare(legacyClaude.weekly.percent, 91);
+
+        // Current fallback responses already report whole percentages.
+        const pctClaude = T.parseClaudeUsage({
+            five_hour: {utilization: 22, resets_at: "2026-11-17T17:20:00Z"},
+            seven_day: {utilization: 3, resets_at: "2026-11-23T20:00:00Z"},
+        });
+        compare(pctClaude.current.percent, 22);
+        compare(pctClaude.weekly.percent, 3);
     }
 
     // ---------- async error-path per provider ----------
@@ -314,6 +346,48 @@ TestCase {
         verify(requests[2].body.indexOf('projects/1') >= 0);
     }
 
+    function test_claudeRefreshToken() {
+        let result = null;
+        const requests = [];
+        let persisted = null;
+        const creds = {claudeAiOauth: {
+            accessToken: "expired-access", refreshToken: "refresh+token",
+            expiresAt: 1000, subscriptionType: "pro",
+            rateLimitTier: "default_claude_ai",
+        }};
+        Core.wickProvidersCore().byId('claude').fetch({
+            home: '/test', secrets: {},
+            readFile: function() { return Promise.resolve(JSON.stringify(creds)); },
+            persist: function(path, contents) { persisted = JSON.parse(contents); },
+            request: function(opts) {
+                requests.push(opts);
+                if (opts.url.indexOf('/v1/oauth/token') >= 0)
+                    return Promise.resolve({status: 200, text: JSON.stringify(
+                        {access_token: 'fresh-access', refresh_token: 'rotated-refresh',
+                         expires_in: 3600})});
+                return Promise.resolve({status: 200, text: JSON.stringify({
+                    limits: [
+                        {kind: 'session', percent: 22, resets_at: '2026-11-17T17:20:00Z'},
+                        {kind: 'weekly_all', percent: 3, resets_at: '2026-11-23T20:00:00Z'},
+                    ],
+                })});
+            },
+        }).then(r => { result = r; });
+        tryVerify(() => result !== null, 10000);
+        compare(result.error, null);
+        compare(result.plan, "Pro");
+        compare(result.windows.current.percent, 22);
+        compare(result.windows.weekly.percent, 3);
+        compare(requests.length, 2);
+        compare(requests[0].url, 'https://platform.claude.com/v1/oauth/token');
+        verify(requests[0].body.includes('"refresh_token":"refresh+token"'));
+        compare(requests[1].headers.Authorization, 'Bearer fresh-access');
+        compare(requests[1].headers['anthropic-beta'], 'oauth-2025-04-20');
+        compare(persisted.claudeAiOauth.accessToken, 'fresh-access');
+        compare(persisted.claudeAiOauth.refreshToken, 'rotated-refresh');
+        verify(persisted.claudeAiOauth.expiresAt > Date.now());
+    }
+
     function test_allProvidersErrorPath() {
         fetchResults = null;
         fetchError = null;
@@ -324,7 +398,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 9);
+        compare(fetchResults.length, 10);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");

@@ -43,7 +43,7 @@
     },
     "providers-help": {
         "type": "label",
-        "description": "Start empty. Add the providers you use; the same provider can be added more than once (give each a label). Codex, the X subscription, Meta Muse, Devin, and Antigravity reuse the CLI login file when the token is left empty. Tokens are stored in the applet config in plain text."
+        "description": "Start empty. Add the providers you use; the same provider can be added more than once (give each a label). Codex, Claude, the X subscription, Meta Muse, Devin, and Antigravity reuse the CLI login file when the token is left empty. Tokens are stored in the applet config in plain text."
     },
     "provider-entries": {
         "type": "list",
@@ -56,6 +56,7 @@
                 "default": "openai-codex",
                 "options": {
                     "OpenAI Codex": "openai-codex",
+                    "Claude": "claude",
                     "X subscription": "x",
                     "Z.ai / Zhipu": "zai",
                     "Ollama Cloud": "ollama",

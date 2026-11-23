@@ -13,6 +13,8 @@ import * as secrets from './src/secrets.js';
 const PROVIDERS = [
     {id: 'openai-codex', name: 'OpenAI Codex', secret: 'openai-codex',
      hint: 'Paste a ChatGPT access token, OR run `codex login` so Wick can reuse ~/.codex/auth.json.'},
+    {id: 'claude', name: 'Claude', secret: 'claude',
+     hint: 'Run `claude` and log in once so Wick can reuse (and refresh) ~/.claude/.credentials.json, or paste an access token.'},
     {id: 'x', name: 'X subscription', secret: 'x',
      hint: 'Run `grok login` so Wick can reuse ~/.grok/auth.json, or paste an access token.'},
     {id: 'zai', name: 'Z.ai / Zhipu', secret: 'zai',

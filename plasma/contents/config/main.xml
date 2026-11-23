@@ -20,10 +20,10 @@
          widget can migrate an existing install into providerEntries on
          first start; the settings dialog no longer writes them. -->
     <entry name="providerOrder" type="StringList">
-      <default>openai-codex,x,zai,ollama,opencode-go,meta-muse,minimax,devin</default>
+      <default>openai-codex,claude,x,zai,ollama,opencode-go,meta-muse,minimax,devin</default>
     </entry>
     <entry name="enabledProviders" type="StringList">
-      <default>openai-codex,x,zai,ollama,opencode-go,meta-muse,minimax,devin</default>
+      <default>openai-codex,claude,x,zai,ollama,opencode-go,meta-muse,minimax,devin</default>
     </entry>
 
     <!-- Refresh interval (seconds) -->

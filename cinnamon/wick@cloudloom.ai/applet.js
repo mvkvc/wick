@@ -32,11 +32,10 @@ function readFileSync(path) {
     }
 }
 
-// Grok's rotated refresh token. file_set_contents writes a temp file and
-// renames it into place, so a crash mid-write cannot truncate auth.json.
+// Replace rotated CLI credentials atomically with owner-only permissions.
 function persistFile(path, contents) {
     try {
-        GLib.file_set_contents(path, contents);
+        GLib.file_set_contents_full(path, contents, GLib.FileSetContentsFlags.CONSISTENT, 0o600);
     } catch (e) {
         global.log('wick: failed to persist ' + path + ': ' + e);
     }

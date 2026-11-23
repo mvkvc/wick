@@ -20,11 +20,14 @@ function readFileSync(path) {
     }
 }
 
-// Atomic write for the shared core's ctx.persist (Grok's rotated refresh
-// token). Fire-and-forget: a write failure is logged, the fetch still succeeds.
+// Atomic write for the shared core's ctx.persist (Grok's rotated refresh token,
+// Claude's rotated OAuth credentials). The files hold live tokens, so keep them
+// owner-only instead of inheriting the process umask. Fire-and-forget: a write
+// failure is logged, the fetch still succeeds.
 function persistFile(path, contents) {
     try {
         GLib.file_set_contents(path, contents);
+        GLib.chmod(path, 0o600);
     } catch (e) {
         console.warn(`wick: failed to persist ${path}: ${e}`);
     }
@@ -107,6 +110,7 @@ export default class WickExtension extends Extension {
             home: GLib.get_home_dir(),
             secrets: {
                 'openai-codex': secrets.lookup('openai-codex'),
+                claude: secrets.lookup('claude'),
                 zai: secrets.lookup('zai'),
                 ollama: secrets.lookup('ollama'),
                 'opencode-go': secrets.lookup('opencode-go'),

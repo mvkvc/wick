@@ -11,9 +11,9 @@ Three frontends, one shared set of provider endpoints:
 | [`cinnamon/`](cinnamon/) | Cinnamon applet (CJS, libsoup 3) — Cinnamon 6.0+ |
 | [`shared/`](shared/) | the provider core (one implementation of every provider's endpoints and parsing), packaged into each frontend |
 
-All three support **OpenAI Codex**, **X subscription** (Grok, formerly SuperGrok), **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Meta Muse**, **MiniMax**, **Devin**, and **Google Antigravity**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
+All three support **OpenAI Codex**, **Claude** (Pro / Max), **X subscription** (Grok, formerly SuperGrok), **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Meta Muse**, **MiniMax**, **Devin**, and **Google Antigravity**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
 
-> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, the Devin quota endpoints, and the Antigravity quota endpoints use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
+> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the Claude Code usage endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, the Devin quota endpoints, and the Antigravity quota endpoints use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
 
 ## Behavior (all three frontends)
 
@@ -26,6 +26,11 @@ All three support **OpenAI Codex**, **X subscription** (Grok, formerly SuperGrok
 
 ### OpenAI Codex (unofficial)
 Easiest: run `codex login` once — Wick reuses the CLI's own token at `~/.codex/auth.json`, no paste needed. Alternatively, paste a ChatGPT `accessToken`. Data comes from the internal `chatgpt.com/backend-api/wham/usage` endpoint the Codex CLI itself uses.
+
+### Claude (Pro / Max) (unofficial)
+Easiest: run `claude` and log in once — Wick reuses the OAuth credentials at `~/.claude/.credentials.json`, no paste needed. Alternatively, paste a Claude Code access token.
+
+Data comes from the same internal `api.anthropic.com/api/oauth/usage` endpoint the CLI's `/usage` view uses: the 5-hour session window and the weekly all-models window, each with its reset time, plus the plan label from the credential file. When the access token has expired Wick refreshes it with Claude Code's own OAuth client and writes the rotated credentials back to `~/.claude/.credentials.json` (owner-only permissions). Claude rotates the refresh token on every exchange, so leave the CLI login file in place; a pasted token is only a fallback.
 
 ### Z.ai / Zhipu (official API)
 Paste your coding-plan token (the same one your coding client uses). Sent as-is (no `Bearer` prefix). Choose the host in settings: `api.z.ai` (international) or `open.bigmodel.cn` (mainland). Returns real `percentage` values for the plan's two quotas: the 5-hour window and the weekly window. The endpoint also reports a monthly `TIME_LIMIT` row, but that is the MCP tool-call allowance (search / web-reader / zread), not a plan window, so Wick does not show it.
@@ -128,9 +133,9 @@ Then right-click the panel → **Add Widgets** → search for **Wick**. Click th
 
 Notes:
 
-- **Requirement**: Plasma 6 keeps the QML dataengine API (auth-file reads, Grok token write-back) only in the compat package — make sure `kdePackages.plasma5support` is in `environment.systemPackages` so plasmashell can import `org.kde.plasma.plasma5support`. Without it the widget fails to load with `PlasmaCore.DataSource is not a type`-style errors.
-- **Credentials**: Codex / Grok / Meta Muse / Devin / Antigravity reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
-- Grok's rotated refresh token is written back to `~/.grok/auth.json` by shelling out once per refresh (base64 round-trip through the executable data engine).
+- **Requirement**: Plasma 6 keeps the QML dataengine API (CLI auth-file reads and token write-back) only in the compat package — make sure `kdePackages.plasma5support` is in `environment.systemPackages` so plasmashell can import `org.kde.plasma.plasma5support`. Without it the widget fails to load with `PlasmaCore.DataSource is not a type`-style errors.
+- **Credentials**: Codex / Claude / Grok / Meta Muse / Devin / Antigravity reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
+- Grok's rotated refresh token is written back to `~/.grok/auth.json`, and Claude's rotated OAuth credentials to `~/.claude/.credentials.json`, by shelling out once per refresh (base64 round-trip through the executable data engine; rewritten files are owner-only).
 - Each refresh logs one summary line to the journal (`journalctl --user -u plasma-plasmashell | grep 'wick:'`) — per-provider percents or errors; the only debug surface a plasmoid has.
 - Layout:
 
@@ -178,4 +183,4 @@ cinnamon/wick@cloudloom.ai/
 
 ## Known limitations
 
-- The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, the Devin quota endpoints, and the Antigravity quota endpoints are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.
+- The Codex endpoint, the Claude Code usage endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, the Devin quota endpoints, and the Antigravity quota endpoints are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.

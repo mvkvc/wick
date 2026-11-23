@@ -92,8 +92,11 @@ PlasmoidItem {
     }
 
     function persistFile(path, contents) {
-        runCommand("sh -c 'printf %s " + shellQuote(Qt.btoa(contents)) +
-            " | base64 -d > " + shellQuote(path) + ".tmp && mv " + shellQuote(path) + ".tmp " + shellQuote(path) + "'");
+        // Credentials contain live tokens: umask 077 keeps the rewritten file
+        // owner-only (the shell default would leave it world-readable).
+        runCommand("sh -c 'umask 077; printf %s " + shellQuote(Qt.btoa(contents)) +
+            " | base64 -d > " + shellQuote(path) + ".tmp && chmod 600 " + shellQuote(path) + ".tmp && mv " +
+            shellQuote(path) + ".tmp " + shellQuote(path) + "'");
     }
 
     Timer {
@@ -152,6 +155,7 @@ PlasmoidItem {
             return;
         const legacyTokens = {
             'openai-codex': cfg.tokenOpenaiCodex,
+            claude: '',  // the pre-entries model never had a Claude credential key
             x: cfg.tokenSupergrok,
             zai: cfg.tokenZai,
             ollama: cfg.tokenOllama,

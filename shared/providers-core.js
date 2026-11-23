@@ -114,9 +114,10 @@ function wickProvidersCore() {
 
     // --- CLI credential files ---------------------------------------------------
 
-    // ~/.codex/auth.json, ~/.grok/auth.json, ~/.config/muse/auth.json — every
-    // read goes through ctx.readFile (QML has no sync file API; gnome wraps
-    // GLib.file_get_contents). A missing or unparseable file reads as null.
+    // ~/.codex/auth.json, ~/.claude/.credentials.json, ~/.grok/auth.json,
+    // ~/.config/muse/auth.json — every read goes through ctx.readFile (QML has
+    // no sync file API; gnome wraps GLib.file_get_contents). A missing or
+    // unparseable file reads as null.
     var CODEX_PATH = '/.codex/auth.json';
     var CODEX_TOKEN_URL = 'https://auth.openai.com/oauth/token';
     var CODEX_CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
@@ -127,6 +128,11 @@ function wickProvidersCore() {
     var GROK_MARGIN_MS = 5 * 60 * 1000; // refresh 5 min before actual expiry
     // The CLI stores accounts as flat entries keyed 'https://auth.x.ai::<uuid>'.
     var GROK_ISSUER_PREFIX = 'https://auth.x.ai';
+
+    var CLAUDE_PATH = '/.claude/.credentials.json';
+    var CLAUDE_TOKEN_URL = 'https://platform.claude.com/v1/oauth/token';
+    var CLAUDE_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
+    var CLAUDE_MARGIN_MS = 60 * 1000; // refresh once the token is at/past expiry
 
     var MUSE_PATH = '/.config/muse/auth.json';
 
@@ -187,6 +193,94 @@ function wickProvidersCore() {
                     refreshToken: acc.refreshToken,
                     lastRefresh: Date.now(),
                 };
+            });
+        });
+    }
+
+    // --- Claude (Pro / Max) ---
+
+    // Promise<{accessToken, refreshToken, expiresAt, subscriptionType,
+    //          rateLimitTier}|null>. Claude Code nests the OAuth credentials
+    // under `claudeAiOauth`; accept a flat object too (older/manual setups).
+    function claudeAccount(ctx) {
+        return readJsonFile(ctx, CLAUDE_PATH).then(function(auth) {
+            if (!auth)
+                return null;
+            var o = auth.claudeAiOauth && typeof auth.claudeAiOauth === 'object'
+                ? auth.claudeAiOauth : auth;
+            var expiresAt = Number(o.expiresAt) || 0;
+            if (expiresAt > 0 && expiresAt < 1e12)  // tolerate epoch seconds
+                expiresAt = expiresAt * 1000;
+            return {
+                accessToken: o.accessToken ?? null,
+                refreshToken: o.refreshToken ?? null,
+                expiresAt: expiresAt,
+                subscriptionType: o.subscriptionType ?? null,
+                rateLimitTier: o.rateLimitTier ?? null,
+            };
+        });
+    }
+
+    // Persist a rotated access token: Claude rotates the refresh token on every
+    // exchange, so failing to write it back locks both Wick and the CLI out of
+    // the next refresh. Fire-and-forget like the Grok write-back.
+    function persistClaude(ctx, resp) {
+        return readJsonFile(ctx, CLAUDE_PATH).then(function(auth) {
+            if (!auth || !ctx.persist)
+                return;
+            var wrapped = !!(auth.claudeAiOauth && typeof auth.claudeAiOauth === 'object');
+            var o = wrapped ? auth.claudeAiOauth : auth;
+            o.accessToken = resp.access_token;
+            if (resp.refresh_token)
+                o.refreshToken = resp.refresh_token;
+            var expiresIn = Number(resp.expires_in);
+            if (Number.isFinite(expiresIn) && expiresIn > 0)
+                o.expiresAt = Date.now() + expiresIn * 1000;
+            try {
+                ctx.persist(ctx.home + CLAUDE_PATH,
+                    JSON.stringify(wrapped ? auth : o, null, 2));
+            } catch (err) {
+                // Logged by the frontend if it cares; the fetch still succeeds.
+            }
+        });
+    }
+
+    // Promise<{accessToken, subscriptionType, rateLimitTier}>. Refreshes via
+    // Claude Code's own OAuth token endpoint once the stored token is at or past
+    // expiry — refreshing earlier would race the CLI's rotation. The rotated
+    // token is written back to .credentials.json.
+    function claudeFreshAccessToken(ctx) {
+        return claudeAccount(ctx).then(function(acc) {
+            if (!acc)
+                throw new Error('No Claude login found (is ~/.claude/.credentials.json present?) — run `claude`, then `/login`.');
+
+            if (acc.accessToken &&
+                (!acc.expiresAt || acc.expiresAt - CLAUDE_MARGIN_MS > Date.now()))
+                return acc;
+
+            if (!acc.refreshToken)
+                throw new Error('Claude token expired and no refresh_token available — run `claude` to refresh, or paste an access token in Wick settings.');
+
+            return postJson(ctx, CLAUDE_TOKEN_URL, JSON.stringify({
+                grant_type: 'refresh_token',
+                refresh_token: acc.refreshToken,
+                client_id: CLAUDE_CLIENT_ID,
+            }), {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+            }).then(function(resp) {
+                if (!resp.access_token)
+                    throw new Error('Claude token refresh returned no access_token');
+                return persistClaude(ctx, resp).then(function() {
+                    return {
+                        accessToken: resp.access_token,
+                        subscriptionType: acc.subscriptionType,
+                        rateLimitTier: acc.rateLimitTier,
+                    };
+                });
+            }).catch(function(e) {
+                throw new Error('Claude token refresh failed (' + (e?.message ?? e) +
+                    ') — run `claude` to refresh, or paste an access token in Wick settings.');
             });
         });
     }
@@ -406,6 +500,173 @@ function wickProvidersCore() {
                 current: buckets.current,
                 weekly: buckets.weekly,
                 monthly: buckets.monthly,
+            });
+        });
+    }
+
+    // --- Claude (Pro / Max) ---------------------------------------------------------
+    // Subscription usage via Claude Code's own OAuth usage endpoint — the
+    // backend behind the CLI's `/usage` view. Credentials: the CLI's OAuth
+    // token from ~/.claude/.credentials.json (preferred, refreshed and written
+    // back) or a pasted access token.
+    //
+    // UNOFFICIAL: this endpoint is undocumented and may change.
+    //
+    // Current response carries a `limits` array:
+    //   { limits: [
+    //       {kind: 'session',     percent: 22, resets_at: '2026-…'},
+    //       {kind: 'weekly_all',  percent: 3,  resets_at: '2026-…'},
+    //       {kind: 'weekly_scoped', percent: 59, scope: {model: …}} ] }
+    // Older payloads instead have five_hour / seven_day objects whose
+    // `utilization` was a 0–1 fraction (current responses report whole
+    // percentages). `limits` wins when present.
+
+    var CLAUDE_META = {id: 'claude', name: 'Claude', color: '#d97757', source: 'unofficial'};
+    var CLAUDE_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
+
+    // Plan label from the CLI's credential metadata (subscriptionType /
+    // rateLimitTier); pasted tokens carry no metadata, so the plan stays null.
+    function claudePlan(account) {
+        var tier = String(account?.rateLimitTier ?? '').toLowerCase();
+        var sub = String(account?.subscriptionType ?? '').toLowerCase();
+        if (tier.indexOf('max_20x') >= 0)
+            return 'Max (20×)';
+        if (tier.indexOf('max_5x') >= 0)
+            return 'Max (5×)';
+        if (sub === 'pro' || tier.indexOf('_pro') >= 0)
+            return 'Pro';
+        if (sub === 'max' || tier.indexOf('_max') >= 0)
+            return 'Max';
+        return sub ? sub.charAt(0).toUpperCase() + sub.slice(1) : null;
+    }
+
+    function claudePercent(value, fraction) {
+        if (value == null || value === '')
+            return null;
+        var n = Number(value);
+        if (!Number.isFinite(n) || n < 0)
+            return null;
+        // `limits[].percent` is already 0–100. Legacy utilization is 0–1;
+        // only scale it when the whole legacy payload looks fractional.
+        return fraction && n > 0 && n <= 1 ? n * 100 : n;
+    }
+
+    // Resets arrive as ISO strings today; accept epoch seconds/milliseconds too.
+    function claudeResetAt(value) {
+        if (value == null || value === '')
+            return null;
+        if (typeof value === 'string')
+            return value;
+        var n = Number(value);
+        if (!Number.isFinite(n) || n <= 0)
+            return null;
+        return new Date(n > 1e12 ? n : n * 1000).toISOString();
+    }
+
+    function claudeWindow(raw, label, fraction) {
+        if (!raw)
+            return null;
+        return window(null, null,
+            claudePercent(raw.percent ?? raw.utilization, fraction),
+            claudeResetAt(raw.resets_at ?? raw.resetsAt), label);
+    }
+
+    // {current, weekly} from a parsed usage payload. Only the two plan-wide
+    // windows are shown: the API's per-model `weekly_scoped` rows would compete
+    // for the single weekly slot, and the 5h/weekly pair is what `/usage` shows.
+    function parseClaudeUsage(payload) {
+        var session = null;
+        var weekly = null;
+        var limits = Array.isArray(payload?.limits) ? payload.limits : [];
+
+        limits.forEach(function(lim) {
+            if (!lim)
+                return;
+            var kind = String(lim.kind ?? lim.group ?? '');
+            if (kind === 'session' && !session)
+                session = lim;
+            else if ((kind === 'weekly_all' || kind === 'weekly') && !weekly)
+                weekly = lim;
+        });
+
+        var fh = payload?.five_hour;
+        var sd = payload?.seven_day;
+        if (!session && fh)
+            session = fh;
+        if (!weekly && sd)
+            weekly = sd;
+
+        // Legacy fallback: five_hour/seven_day.utilization was fractional when
+        // every reported value is <= 1. Current responses already use percents.
+        var fraction = false;
+        if (!limits.length) {
+            var values = [fh?.utilization, sd?.utilization]
+                .map(Number)
+                .filter(function(n) { return Number.isFinite(n); });
+            fraction = values.length > 0 &&
+                values.every(function(n) { return n <= 1; });
+        }
+
+        return {
+            current: claudeWindow(session, '5-hour window', fraction),
+            weekly: claudeWindow(weekly, 'Weekly', fraction),
+        };
+    }
+
+    function claudeFetch(ctx) {
+        // Prefer the CLI's own token (refreshed when expired); fall back to a
+        // pasted access token, including when the CLI refresh fails.
+        var pasted = ctx.secrets.claude;
+        var account = null;
+
+        var authPromise = claudeFreshAccessToken(ctx).then(function(acc) {
+            account = acc;
+            return acc;
+        }).catch(function(e) {
+            if (pasted)
+                return null;
+            throw e;
+        });
+
+        return authPromise.then(function(acc) {
+            var token = acc?.accessToken ?? pasted;
+            if (!token)
+                throw new Error('No Claude login: run `claude`, then `/login`, or paste an access token in Wick settings.');
+
+            return ctx.request({method: 'GET', url: CLAUDE_USAGE_URL, headers: {
+                Authorization: 'Bearer ' + token,
+                'anthropic-beta': 'oauth-2025-04-20',
+                Accept: 'application/json',
+                'User-Agent': 'wick',
+            }});
+        }).then(function(resp) {
+            if (resp.status === 401 || resp.status === 403)
+                throw new Error('Claude rejected the token — run `claude` to refresh it, or paste a new access token in Wick settings.');
+            if (resp.status === 429)
+                throw new Error('Claude usage endpoint is rate-limited (HTTP 429) — try again in a few minutes.');
+            if (resp.status !== 200)
+                throw new Error('Claude API error: HTTP ' + resp.status);
+
+            var data;
+            try {
+                data = JSON.parse(resp.text);
+            } catch (e) {
+                throw new Error('Unexpected Claude usage response (not JSON)');
+            }
+
+            var wins = parseClaudeUsage(data);
+            if (!wins.current && !wins.weekly)
+                throw new Error('Unexpected Claude usage response shape (keys: ' +
+                    Object.keys(data ?? {}).join(',') + ')');
+
+            return usage({
+                id: CLAUDE_META.id,
+                name: CLAUDE_META.name,
+                color: CLAUDE_META.color,
+                source: CLAUDE_META.source,
+                plan: claudePlan(account),
+                current: wins.current,
+                weekly: wins.weekly,
             });
         });
     }
@@ -1361,6 +1622,7 @@ function wickProvidersCore() {
 
     var ALL = [
         guarded(CODEX_META, codexFetch),
+        guarded(CLAUDE_META, claudeFetch),
         guarded(X_META, grokFetch),
         guarded(ZAI_META, zaiFetch),
         guarded(OLLAMA_META, ollamaFetch),
@@ -1420,6 +1682,7 @@ function wickProvidersCore() {
             parseTokenPlanRemains: parseTokenPlanRemains,
             parseAntigravityAuth: parseAntigravityAuth,
             parseAntigravitySummary: parseAntigravitySummary,
+            parseClaudeUsage: parseClaudeUsage,
             musePercent: musePercent,
             parseDevinCredentials: parseDevinCredentials,
             parseDevinQuotaUsage: parseDevinQuotaUsage,
