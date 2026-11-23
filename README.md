@@ -11,9 +11,9 @@ Three frontends, one shared set of provider endpoints:
 | [`cinnamon/`](cinnamon/) | Cinnamon applet (CJS, libsoup 3) — Cinnamon 6.0+ |
 | [`shared/`](shared/) | the provider core (one implementation of every provider's endpoints and parsing), packaged into each frontend |
 
-All three support **OpenAI Codex**, **X subscription** (Grok, formerly SuperGrok), **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Meta Muse**, **MiniMax**, and **Devin**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
+All three support **OpenAI Codex**, **X subscription** (Grok, formerly SuperGrok), **Z.ai / Zhipu**, **Ollama Cloud**, **OpenCode Go**, **Meta Muse**, **MiniMax**, **Devin**, and **Google Antigravity**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
 
-> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, and the Devin quota endpoints use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
+> ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, the Devin quota endpoints, and the Antigravity quota endpoints use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
 
 ## Behavior (all three frontends)
 
@@ -71,6 +71,13 @@ Easiest: run `devin auth login` once — Wick reuses the CLI's own session token
 
 Data comes from the same internal billing endpoints the Devin web app uses: `/{org}/billing/quota/usage` for the daily and weekly ACU quota percentages, plus `/{org}/billing/status` for the plan name. The daily window is omitted when Devin hides it (as on the Max plan, which only reports the weekly window). Accounts on credit-based billing without a quota allocation show an error instead of numbers.
 
+### Google Antigravity (Gemini, unofficial)
+The Antigravity (Gemini) row tracks the shared Gemini Models quota for the account’s Google AI plan. It shows a 5-hour window and a weekly window when available. On weekly-only plans, the bar uses the weekly window. The popup title also shows the plan name, such as Google AI Pro.
+
+Easiest: run `agy` once so it writes `~/.gemini/antigravity-cli/jetski-standalone-oauth-token` (or the older `antigravity-oauth-token`). Wick refreshes that access token itself and does not write the file back. Alternatively, paste a refresh token (`1//…`) or an access token.
+
+On a desktop session `agy` may keep the login only in the OS keyring and leave no token file. Paste a refresh token in that case.
+
 ## Frontend details
 
 ### Dev environment
@@ -122,7 +129,7 @@ Then right-click the panel → **Add Widgets** → search for **Wick**. Click th
 Notes:
 
 - **Requirement**: Plasma 6 keeps the QML dataengine API (auth-file reads, Grok token write-back) only in the compat package — make sure `kdePackages.plasma5support` is in `environment.systemPackages` so plasmashell can import `org.kde.plasma.plasma5support`. Without it the widget fails to load with `PlasmaCore.DataSource is not a type`-style errors.
-- **Credentials**: Codex / Grok / Meta Muse / Devin reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
+- **Credentials**: Codex / Grok / Meta Muse / Devin / Antigravity reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
 - Grok's rotated refresh token is written back to `~/.grok/auth.json` by shelling out once per refresh (base64 round-trip through the executable data engine).
 - Each refresh logs one summary line to the journal (`journalctl --user -u plasma-plasmashell | grep 'wick:'`) — per-provider percents or errors; the only debug surface a plasmoid has.
 - Layout:
@@ -171,4 +178,4 @@ cinnamon/wick@cloudloom.ai/
 
 ## Known limitations
 
-- The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, and the Devin quota endpoints are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.
+- The Codex endpoint, the X subscription billing endpoint, the OpenCode Go usage endpoint, the Meta Muse usage frame, the Devin quota endpoints, and the Antigravity quota endpoints are **unofficial**; they can break without notice. Errors surface in the popup rather than silently.

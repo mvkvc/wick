@@ -42,7 +42,7 @@ PlasmoidItem {
     property var usages: []        // latest fetch results
     property var lastUpdated: null
 
-    // ~/.codex, ~/.grok and ~/.config/muse live here.
+    // ~/.codex, ~/.grok, ~/.config/muse and ~/.gemini live here.
     readonly property string home: {
         const url = StandardPaths.writableLocation(StandardPaths.HomeLocation).toString();
         return url.startsWith("file://") ? url.substring("file://".length) : url;

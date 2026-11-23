@@ -26,14 +26,15 @@ TestCase {
         // Removed providers are dropped: MiMo's cookie flow, DeepSeek's balance row.
         verify(!order.includes("xiaomi-mimo"));
         verify(!order.includes("deepseek"));
-        compare(order.length, 8);
+        compare(order.length, 9);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
         verify(Providers.KNOWN_IDS.includes("devin"));
+        verify(Providers.KNOWN_IDS.includes("antigravity"));
         verify(!Providers.KNOWN_IDS.includes("xiaomi-mimo"));
         verify(!Providers.KNOWN_IDS.includes("deepseek"));
         // Legacy id: stored 'supergrok' rows resolve as the X subscription.
-        compare(Providers.resolveOrder(["supergrok"]).length, 8);
+        compare(Providers.resolveOrder(["supergrok"]).length, 9);
         verify(Providers.resolveOrder(["supergrok"]).includes("x"));
         compare(Providers.byId("supergrok").id, "x");
     }
@@ -124,6 +125,66 @@ TestCase {
             weekly_reset_at: "2026-11-22T00:00:00-08:00",
             hide_daily_quota: true,
         }).current === null);
+
+        // Antigravity: agy wraps the OAuth token; a flat export works too.
+        const wrapped = T.parseAntigravityAuth({token: {
+            access_token: "ya29.abc", refresh_token: "1//refresh",
+            expiry: "2026-11-22T12:00:00Z"}});
+        compare(wrapped.accessToken, "ya29.abc");
+        compare(wrapped.refreshToken, "1//refresh");
+        compare(wrapped.expiresAt, Date.parse("2026-11-22T12:00:00Z"));
+        compare(T.parseAntigravityAuth({access_token: "ya29.flat"}).accessToken, "ya29.flat");
+        verify(T.parseAntigravityAuth({email: "a@b.c"}) === null);
+
+        // remainingFraction is remaining quota. Claude/GPT in the same payload
+        // is a different allowance and must not move these windows.
+        const quota = T.parseAntigravitySummary({groups: [
+            {displayName: "Gemini 4 Argon", buckets: [
+                {bucketId: "gemini-argon-wtu-weekly", window: "weekly", remainingFraction: 0.3},
+            ]},
+            {displayName: "Gemini Models", buckets: [
+                {bucketId: "gemini-5h", window: "5h", remainingFraction: 0.878,
+                 resetTime: "2026-11-22T12:00:00Z"},
+                {bucketId: "gemini-weekly", window: "weekly", remainingFraction: 0.9,
+                 resetTime: "2026-11-28T00:00:00Z"},
+            ]},
+            {displayName: "Claude and GPT models", buckets: [
+                {bucketId: "3p-5h", window: "5h", remainingFraction: 0.25,
+                 resetTime: "2026-11-22T15:00:00Z"},
+                {bucketId: "3p-weekly", window: "weekly", remainingFraction: 0.997,
+                 resetTime: "2026-11-29T00:00:00Z"},
+            ]},
+        ]});
+        compare(quota.current.percent, 12);
+        compare(quota.current.label, "5-hour window");
+        compare(quota.current.resetsAt, "2026-11-22T12:00:00.000Z");
+        compare(quota.weekly.percent, 10);
+        compare(quota.weekly.label, "Weekly");
+
+        verify((function() {
+            try {
+                T.parseAntigravitySummary({groups: [
+                    {displayName: "Claude and GPT models", buckets: [
+                        {bucketId: "3p-5h", window: "5h", remainingFraction: 0.25},
+                        {bucketId: "3p-weekly", window: "weekly", remainingFraction: 0.5},
+                    ]},
+                ]});
+                return false;
+            } catch (e) {
+                return String(e).includes("no Gemini 5-hour or weekly buckets");
+            }
+        })());
+
+        // A weekly-only plan leaves the 5-hour slot empty.
+        const weeklyOnly = T.parseAntigravitySummary({groups: [
+            {displayName: "Gemini Models", buckets: [
+                {bucketId: "gemini-weekly", window: "weekly", remainingFraction: 1,
+                 resetTime: "2026-11-29T00:00:00Z"},
+            ]},
+        ]});
+        verify(weeklyOnly.current === null);
+        compare(weeklyOnly.weekly.percent, 0);
+        compare(weeklyOnly.weekly.label, "Weekly");
     }
 
     // ---------- async error-path per provider ----------
@@ -205,6 +266,54 @@ TestCase {
         compare(requests[1].headers.Authorization, "Bearer devin-session-test");
     }
 
+    function test_antigravityRefreshAndQuota() {
+        let result = null;
+        const requests = [];
+        const auth = {token: {
+            access_token: 'expired-access', refresh_token: '1//refresh',
+            expiry: '2000-01-01T00:00:00Z'
+        }};
+        const summary = {groups: [
+            {displayName: 'Gemini Models', buckets: [
+                {bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.5, resetTime: '2026-11-22T12:00:00Z'},
+                {bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.8, resetTime: '2026-11-28T00:00:00Z'},
+            ]},
+        ]};
+        Core.wickProvidersCore().byId('antigravity').fetch({
+            home: '/test', secrets: {},
+            readFile: function(path) {
+                return Promise.resolve(path.endsWith('jetski-standalone-oauth-token')
+                    ? JSON.stringify(auth) : '');
+            },
+            persist: function() {},
+            request: function(opts) {
+                requests.push(opts);
+                if (opts.url.indexOf('oauth2.googleapis.com') >= 0)
+                    return Promise.resolve({status: 200, text: JSON.stringify({access_token: 'fresh-access', expires_in: 3600})});
+                const body = JSON.parse(opts.body);
+                const text = body.metadata
+                    ? JSON.stringify({paidTier: {name: 'Google AI Pro'}, cloudaicompanionProject: 'projects/1'})
+                    : JSON.stringify(summary);
+                return Promise.resolve({status: 200, text: text});
+            }
+        }).then(r => { result = r; });
+        tryVerify(() => result !== null, 10000);
+        compare(result.error, null);
+        compare(result.plan, 'Google AI Pro');
+        compare(result.windows.current.percent, 50);
+        compare(result.windows.current.label, '5-hour window');
+        compare(result.windows.weekly.percent, 20);
+        compare(requests.length, 3);
+        compare(requests[0].url, 'https://oauth2.googleapis.com/token');
+        verify(requests[0].body.indexOf('refresh_token=1%2F%2Frefresh') >= 0);
+        compare(requests[1].url, 'https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist');
+        compare(requests[2].url, 'https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary');
+        compare(requests[2].headers.Authorization, 'Bearer fresh-access');
+        compare(requests[1].headers['User-Agent'], 'antigravity/cli/1.5.13 (aidev_client)');
+        compare(requests[2].headers['User-Agent'], requests[1].headers['User-Agent']);
+        verify(requests[2].body.indexOf('projects/1') >= 0);
+    }
+
     function test_allProvidersErrorPath() {
         fetchResults = null;
         fetchError = null;
@@ -215,7 +324,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 8);
+        compare(fetchResults.length, 9);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");
