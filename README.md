@@ -11,7 +11,7 @@ Three frontends, one shared set of provider endpoints:
 | [`cinnamon/`](cinnamon/) | Cinnamon applet (CJS, libsoup 3) — Cinnamon 6.0+ |
 | [`shared/`](shared/) | the provider core (one implementation of every provider's endpoints and parsing), packaged into each frontend |
 
-All three support **ChatGPT**, **Claude** (Pro / Max), **SpaceXSI** (Grok, formerly SuperGrok), **Z.ai**, **Ollama Cloud**, **OpenCode**, **Muse**, **MiniMax**, **Devin**, and **Google Antigravity**, with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
+All three support **ChatGPT**, **Claude** (Pro / Max), **SpaceXSI** (Grok, formerly SuperGrok), **Z.ai**, **Ollama Cloud**, **OpenCode**, **Muse**, **MiniMax**, **Devin**, and **Google Antigravity** (Gemini and 3P pools), with per-provider enable/order controls and configurable refresh interval. The query logic lives once in `shared/providers-core.js` — the frontends are display + settings only, and supply the transport (libsoup 3 on GNOME and Cinnamon, Qt XHR on Plasma) and file IO through a per-fetch context.
 
 > ⚠️ Wick is a fun side project, not an official tool. The Codex endpoint, the Claude Code usage endpoint, the SpaceXSI billing endpoint, the OpenCode Go usage endpoint, the Muse usage frame, and the Devin quota endpoints use **undocumented** endpoints/pages and may break when those services change. Wick degrades to an error message rather than faking numbers.
 
@@ -77,9 +77,9 @@ Easiest: run `devin auth login` once — Wick reuses the CLI's own session token
 Data comes from the same internal billing endpoints the Devin web app uses: `/{org}/billing/quota/usage` for the daily and weekly ACU quota percentages, plus `/{org}/billing/status` for the plan name. The daily window is omitted when Devin hides it (as on the Max plan, which only reports the weekly window). Accounts on credit-based billing without a quota allocation show an error instead of numbers.
 
 ### Google Antigravity
-The Antigravity row tracks the shared Gemini Models quota for the account’s Google AI plan. It shows a 5-hour window and a weekly window when available. On weekly-only plans, the bar uses the weekly window.
+Antigravity reports two independent quota pools for the account’s Google AI plan: the shared **Gemini Models** pool and the third-party **Claude and GPT models** pool. Wick exposes each as its own row — `Antigravity (Gemini)` and `Antigravity (3P)` — with a 5-hour window and a weekly window when available. On weekly-only plans, the bar uses the weekly window. The popup title also shows the plan name, such as **Google AI Pro**.
 
-Sign in with `agy`. Wick runs `agy /usage` in JSON mode, so the CLI can use its existing desktop keyring login.
+Sign in with `agy`. Wick runs `agy /usage` in JSON mode, so the CLI can use its existing desktop keyring login. Both rows read that same report; enabling both still runs it once per refresh.
 
 ## Frontend details
 

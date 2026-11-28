@@ -27,12 +27,70 @@ function readAntigravityQuota() {
         process.communicate_utf8_async(null, null, (child, result) => {
             try {
                 const [, stdout] = child.communicate_utf8_finish(result);
-                resolve(child.get_successful() ? stdout : '');
+                resolve(stdout || '');
             } catch (e) {
                 reject(e);
             }
         });
     });
+}
+
+// /usage has no plan label; the CLI's verbose loadCodeAssist log does. The
+// plan rarely changes, so probe it hourly and retry failures after 5 minutes.
+const AGY_PLAN_TTL_MS = 60 * 60 * 1000;
+const AGY_PLAN_RETRY_MS = 30 * 60 * 1000;
+let agyPlan = null;
+let agyPlanAt = 0;
+let agyPlanPending = null;
+let agyPlanSeq = 0;
+
+function antigravityPlanFromLog(log) {
+    const text = String(log ?? '');
+    const paid = /"paidTier"\s*:\s*\{[\s\S]*?"name"\s*:\s*"([^"]+)"/.exec(text);
+    if (paid)
+        return paid[1];
+    const tier = /"currentTier"\s*:\s*\{[\s\S]*?"id"\s*:\s*"([^"]+)"/.exec(text);
+    const name = /"currentTier"\s*:\s*\{[\s\S]*?"name"\s*:\s*"([^"]+)"/.exec(text);
+    if (tier && tier[1] === 'free-tier')
+        return 'Free';
+    return name ? name[1] : null;
+}
+
+function readAntigravityPlan() {
+    const age = Date.now() - agyPlanAt;
+    if (agyPlanAt && age < (agyPlan ? AGY_PLAN_TTL_MS : AGY_PLAN_RETRY_MS))
+        return Promise.resolve(agyPlan);
+    if (agyPlanPending)
+        return agyPlanPending;
+
+    const logPath = `${GLib.get_tmp_dir()}/wick-agy-plan-${Date.now()}-${++agyPlanSeq}.log`;
+    agyPlanPending = new Promise(resolve => {
+        const launcher = new Gio.SubprocessLauncher({
+            flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
+        });
+        launcher.set_cwd(GLib.get_home_dir());
+        const process = launcher.spawnv(['timeout', '20s', 'agy', '-v=2', '-p', '/credits',
+            '--output-format', 'json', '--log-file', logPath, '--print-timeout', '15s']);
+        process.communicate_utf8_async(null, null, (child, result) => {
+            let plan = null;
+            try {
+                child.communicate_utf8_finish(result);
+                plan = antigravityPlanFromLog(readFileSync(logPath));
+            } catch (e) {
+                plan = null;
+            }
+            try {
+                Gio.File.new_for_path(logPath).delete(null);
+            } catch (e) {}
+            resolve(plan);
+        });
+    }).then(plan => {
+        agyPlan = plan;
+        agyPlanAt = Date.now();
+        agyPlanPending = null;
+        return plan;
+    });
+    return agyPlanPending;
 }
 
 function decodeBytes(bytes) {
@@ -184,7 +242,16 @@ var WickApplet = class WickApplet extends Applet.Applet {
             return;
         }
         const home = GLib.get_home_dir();
-        const settings = {zaiHost: this.zaiHost};
+        const ctx = {
+            home: home,
+            settings: {zaiHost: this.zaiHost},
+            request: this._request,
+            readFile: path => Promise.resolve(readFileSync(path)),
+            readAntigravityQuota,
+            readAntigravityPlan,
+            cache: {},
+            persist: persistFile,
+        };
         Promise.all(entries.map(entry => {
             const provider = this._core.byId(entry.type);
             if (!provider)
@@ -192,15 +259,7 @@ var WickApplet = class WickApplet extends Applet.Applet {
             const secrets = {};
             if (entry.token)
                 secrets[entry.type] = entry.token;
-            return provider.fetch({
-                home: home,
-                secrets: secrets,
-                settings: settings,
-                request: this._request,
-                readFile: path => Promise.resolve(readFileSync(path)),
-                readAntigravityQuota,
-                persist: persistFile,
-            });
+            return provider.fetch(Object.assign({}, ctx, {secrets: secrets}));
         })).then(results => {
             if (gen !== this._gen)
                 return;

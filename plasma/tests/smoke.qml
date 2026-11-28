@@ -26,16 +26,17 @@ TestCase {
         // Removed providers are dropped: MiMo's cookie flow, DeepSeek's balance row.
         verify(!order.includes("xiaomi-mimo"));
         verify(!order.includes("deepseek"));
-        compare(order.length, 10);
+        compare(order.length, 11);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
         verify(Providers.KNOWN_IDS.includes("devin"));
         verify(Providers.KNOWN_IDS.includes("antigravity"));
+        verify(Providers.KNOWN_IDS.includes("antigravity-3p"));
         verify(Providers.KNOWN_IDS.includes("claude"));
         verify(!Providers.KNOWN_IDS.includes("xiaomi-mimo"));
         verify(!Providers.KNOWN_IDS.includes("deepseek"));
         // Legacy id: stored 'supergrok' rows resolve as SpaceXSI.
-        compare(Providers.resolveOrder(["supergrok"]).length, 10);
+        compare(Providers.resolveOrder(["supergrok"]).length, 11);
         verify(Providers.resolveOrder(["supergrok"]).includes("x"));
         compare(Providers.byId("supergrok").id, "x");
     }
@@ -127,9 +128,9 @@ TestCase {
             hide_daily_quota: true,
         }).current === null);
 
-        // remaining_fraction is remaining quota. Claude/GPT in the same payload
-        // is a different allowance and must not move these windows.
-        const quota = T.parseAntigravitySummary({groups: [
+        // The two Antigravity pools are separate allowances. remaining_fraction
+        // is remaining quota, and each parser must ignore the other pool.
+        const agyGroups = [
             {displayName: "Gemini 4 Argon", buckets: [
                 {id: "gemini-argon-wtu-weekly", window: "weekly", remaining_fraction: 0.3},
             ]},
@@ -145,12 +146,26 @@ TestCase {
                 {id: "3p-weekly", window: "weekly", remaining_fraction: 0.997,
                  reset_time: "2026-11-29T00:00:00Z"},
             ]},
-        ]});
+        ];
+        const quota = T.parseAntigravitySummary({groups: agyGroups});
         compare(quota.current.percent, 12);
         compare(quota.current.label, "5-hour window");
         compare(quota.current.resetsAt, "2026-11-22T12:00:00.000Z");
         compare(quota.weekly.percent, 10);
         compare(quota.weekly.label, "Weekly");
+
+        const thirdParty = T.parseAntigravityThirdPartySummary({groups: agyGroups});
+        compare(thirdParty.current.percent, 75);
+        compare(thirdParty.current.resetsAt, "2026-11-22T15:00:00.000Z");
+        compare(thirdParty.weekly.percent, 0);
+        compare(thirdParty.weekly.label, "Weekly");
+        // An untouched pool reports an epoch-zero reset: no date, not 1970.
+        verify(T.parseAntigravityThirdPartySummary({groups: [
+            {name: "Claude and GPT models", buckets: [
+                {id: "3p-5h", remaining_fraction: 1, reset_time: "1970-01-01T00:00:00Z"},
+                {id: "3p-weekly", remaining_fraction: 1},
+            ]},
+        ]}).current.resetsAt === null);
 
         verify((function() {
             try {
@@ -163,6 +178,20 @@ TestCase {
                 return false;
             } catch (e) {
                 return String(e).includes("no Gemini 5-hour or weekly buckets");
+            }
+        })());
+
+        verify((function() {
+            try {
+                T.parseAntigravityThirdPartySummary({groups: [
+                    {displayName: "Gemini Models", buckets: [
+                        {id: "gemini-5h", window: "5h", remaining_fraction: 0.25},
+                        {id: "gemini-weekly", window: "weekly", remaining_fraction: 0.5},
+                    ]},
+                ]});
+                return false;
+            } catch (e) {
+                return String(e).includes("Antigravity (3P) quota response had no 5-hour or weekly buckets");
             }
         })());
 
@@ -303,15 +332,153 @@ TestCase {
                     {id: 'gemini-weekly', remaining_fraction: 0.9},
                 ]}],
             }}})),
+            readAntigravityPlan: () => Promise.resolve('Google AI Pro'),
             readFile: () => { directCalls++; return Promise.resolve(''); },
             request: () => { directCalls++; return Promise.reject(new Error('Unexpected request')); },
         }).then(r => { result = r; });
         tryVerify(() => result !== null, 10000);
         compare(result.error, null);
+        compare(result.name, 'Antigravity (Gemini)');
+        compare(result.plan, 'Google AI Pro');
         compare(result.windows.current.percent, 25);
         compare(result.windows.current.resetsAt, '2026-11-22T12:00:00.000Z');
         compare(result.windows.weekly.percent, 10);
         compare(directCalls, 0);
+    }
+
+    function test_antigravityThirdPartyCliQuota() {
+        let result = null;
+        let reads = 0;
+        const cache = {};
+        const ctx = {
+            home: '/test', secrets: {}, cache: cache,
+            readAntigravityQuota: () => {
+                reads++;
+                return Promise.resolve(JSON.stringify({command: {data: {
+                    groups: [
+                        {name: 'Gemini Models', buckets: [
+                            {id: 'gemini-5h', remaining_fraction: 0.5},
+                            {id: 'gemini-weekly', remaining_fraction: 0.5},
+                        ]},
+                        {name: 'Claude and GPT models', buckets: [
+                            {id: '3p-5h', remaining_fraction: 0.25,
+                             reset_time: '2026-11-22T15:00:00Z'},
+                            {id: '3p-weekly', remaining_fraction: 1,
+                             reset_time: '1970-01-01T00:00:00Z'},
+                        ]},
+                    ],
+                }}}));
+            },
+            readAntigravityPlan: () => Promise.resolve('Google AI Pro'),
+            readFile: () => Promise.resolve(''),
+        };
+        Core.wickProvidersCore().byId('antigravity-3p').fetch(ctx)
+            .then(r => { result = r; });
+        tryVerify(() => result !== null, 10000);
+        compare(result.error, null);
+        compare(result.name, 'Antigravity (3P)');
+        compare(result.plan, 'Google AI Pro');
+        compare(result.windows.current.percent, 75);
+        compare(result.windows.current.resetsAt, '2026-11-22T15:00:00.000Z');
+        compare(result.windows.weekly.percent, 0);
+        verify(result.windows.weekly.resetsAt === null);
+        compare(reads, 1);
+    }
+
+    function test_antigravitySharesCliRead() {
+        let gemini = null;
+        let thirdParty = null;
+        let reads = 0;
+        let plans = 0;
+        const cache = {};
+        const readAntigravityPlan = () => {
+            plans++;
+            return Promise.resolve('Google AI Pro');
+        };
+        const readAntigravityQuota = () => {
+            reads++;
+            return Promise.resolve(JSON.stringify({command: {data: {
+                groups: [
+                    {name: 'Gemini Models', buckets: [
+                        {id: 'gemini-5h', remaining_fraction: 0.5},
+                    ]},
+                    {name: 'Claude and GPT models', buckets: [
+                        {id: '3p-weekly', remaining_fraction: 0.5},
+                    ]},
+                ],
+            }}}));
+        };
+        const core = Core.wickProvidersCore();
+        Promise.all([
+            core.byId('antigravity').fetch(
+                {home: '/test', secrets: {}, cache: cache,
+                 readAntigravityQuota: readAntigravityQuota,
+                 readAntigravityPlan: readAntigravityPlan}),
+            core.byId('antigravity-3p').fetch(
+                {home: '/test', secrets: {}, cache: cache,
+                 readAntigravityQuota: readAntigravityQuota,
+                 readAntigravityPlan: readAntigravityPlan}),
+        ]).then(results => {
+            gemini = results[0];
+            thirdParty = results[1];
+        });
+        tryVerify(() => gemini !== null && thirdParty !== null, 10000);
+        compare(gemini.error, null);
+        compare(thirdParty.error, null);
+        compare(gemini.plan, 'Google AI Pro');
+        compare(thirdParty.plan, 'Google AI Pro');
+        compare(reads, 1);
+        compare(plans, 1);
+    }
+
+    function test_antigravityPlanFailureDoesNotFailQuota() {
+        let result = null;
+        Core.wickProvidersCore().byId('antigravity').fetch({
+            home: '/test', secrets: {},
+            readAntigravityQuota: () => Promise.resolve(JSON.stringify({command: {data: {
+                groups: [{name: 'Gemini Models', buckets: [
+                    {id: 'gemini-5h', remaining_fraction: 0.75},
+                ]}],
+            }}})),
+            readAntigravityPlan: () => Promise.reject(new Error('plan probe failed')),
+        }).then(r => { result = r; });
+        tryVerify(() => result !== null, 10000);
+        compare(result.error, null);
+        verify(result.plan === null);
+        compare(result.windows.current.percent, 25);
+    }
+
+    function test_antigravityCliErrors() {
+        let authResult = null;
+        Core.wickProvidersCore().byId('antigravity').fetch({
+            home: '/test', secrets: {},
+            readAntigravityQuota: () => Promise.resolve(JSON.stringify({
+                status: 'ERROR',
+                error: 'authentication failed or timed out',
+                finished_reason: 'error',
+            })),
+        }).then(r => { authResult = r; });
+        tryVerify(() => authResult !== null, 10000);
+        compare(authResult.error, 'Antigravity authentication required — run `agy` to sign in.');
+
+        let cliErrResult = null;
+        Core.wickProvidersCore().byId('antigravity').fetch({
+            home: '/test', secrets: {},
+            readAntigravityQuota: () => Promise.resolve(JSON.stringify({
+                status: 'ERROR',
+                error: 'connection refused',
+            })),
+        }).then(r => { cliErrResult = r; });
+        tryVerify(() => cliErrResult !== null, 10000);
+        compare(cliErrResult.error, 'Antigravity error: connection refused');
+
+        let shapeResult = null;
+        Core.wickProvidersCore().byId('antigravity').fetch({
+            home: '/test', secrets: {},
+            readAntigravityQuota: () => Promise.resolve(JSON.stringify({status: 'OK'})),
+        }).then(r => { shapeResult = r; });
+        tryVerify(() => shapeResult !== null, 10000);
+        compare(shapeResult.error, 'Unexpected Antigravity report shape (keys: status)');
     }
 
     function test_claudeRefreshToken() {
@@ -366,7 +533,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 10);
+        compare(fetchResults.length, 11);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");

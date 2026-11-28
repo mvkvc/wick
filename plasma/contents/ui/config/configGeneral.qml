@@ -153,6 +153,9 @@ KCM.SimpleKCM {
                 required property var modelData  // {type, token, label}
 
                 readonly property var meta: page.metaById(row.modelData.type)
+                readonly property bool antigravityCli:
+                    row.modelData.type === 'antigravity' ||
+                    row.modelData.type === 'antigravity-3p'
 
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
@@ -191,7 +194,7 @@ KCM.SimpleKCM {
                 }
                 QQC2.TextField {
                     Layout.fillWidth: true
-                    visible: row.modelData.type !== 'antigravity'
+                    visible: !row.antigravityCli
                     echoMode: TextInput.Password
                     Accessible.name: "Provider token or API key"
                     placeholderText: row.meta.cliLogin
@@ -207,7 +210,7 @@ KCM.SimpleKCM {
                 }
                 QQC2.Label {
                     Layout.fillWidth: true
-                    visible: row.modelData.type === 'antigravity'
+                    visible: row.antigravityCli
                     text: "Sign in with agy"
                 }
                 QQC2.ToolButton {

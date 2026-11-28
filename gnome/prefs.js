@@ -29,8 +29,10 @@ const PROVIDERS = [
      hint: 'Paste your API key from platform.minimax.io — sent as-is to the official quota endpoint; problems surface verbatim.'},
     {id: 'devin', name: 'Devin', secret: 'devin', cliLogin: 'devin',
      hint: 'Run `devin auth login` once and Wick reuses ~/.local/share/devin/credentials.toml — or paste a Devin session token / `cog_` personal access token.'},
-    {id: 'antigravity', name: 'Antigravity',
-     hint: 'Sign in with agy. Wick reads quota from agy /usage.'},
+    {id: 'antigravity', name: 'Antigravity (Gemini)',
+     hint: 'Sign in with agy. Wick reads the Gemini pool from agy /usage.'},
+    {id: 'antigravity-3p', name: 'Antigravity (3P)',
+     hint: 'Sign in with agy. Wick reads the third-party Claude and GPT pool from agy /usage.'},
 ];
 
 export default class WickPrefs extends ExtensionPreferences {

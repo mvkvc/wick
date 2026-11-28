@@ -72,6 +72,10 @@ PlasmoidItem {
 
     property var pendingJobs: ({})
     property int jobSeq: 0
+    property var agyPlan: null
+    property double agyPlanAt: 0
+    property var agyPlanPending: null
+    property int agyPlanSeq: 0
 
     // Tag each job so two identical commands never collide on one source.
     function runCommand(command) {
@@ -122,6 +126,49 @@ PlasmoidItem {
         }
     }
 
+    // /usage has no plan label; the CLI's verbose loadCodeAssist log does.
+    // Probe it hourly (and retry failures after 5 minutes), not every refresh.
+    function antigravityPlanFromLog(log) {
+        const text = String(log ?? "");
+        const paid = /"paidTier"\s*:\s*\{[\s\S]*?"name"\s*:\s*"([^"]+)"/.exec(text);
+        if (paid)
+            return paid[1];
+        const tier = /"currentTier"\s*:\s*\{[\s\S]*?"id"\s*:\s*"([^"]+)"/.exec(text);
+        const name = /"currentTier"\s*:\s*\{[\s\S]*?"name"\s*:\s*"([^"]+)"/.exec(text);
+        if (tier && tier[1] === "free-tier")
+            return "Free";
+        return name ? name[1] : null;
+    }
+
+    function readAntigravityPlan() {
+        const age = Date.now() - root.agyPlanAt;
+        if (root.agyPlanAt && age < (root.agyPlan ? 3600000 : 1800000))
+            return Promise.resolve(root.agyPlan);
+        if (root.agyPlanPending)
+            return root.agyPlanPending;
+
+        const logPath = "/tmp/wick-agy-plan-" + Date.now() + "-" + (++root.agyPlanSeq) + ".log";
+        root.agyPlanPending = root.runCommand(
+            "sh -c 'cd \"$HOME\" && exec timeout 20s agy -v=2 -p /credits --output-format json --log-file " +
+            root.shellQuote(logPath) + " --print-timeout 15s 2>/dev/null'")
+            .then(() => root.readFile(logPath))
+            .then(logText => {
+                const plan = root.antigravityPlanFromLog(logText);
+                root.runCommand("rm -f " + root.shellQuote(logPath));
+                root.agyPlan = plan;
+                root.agyPlanAt = Date.now();
+                root.agyPlanPending = null;
+                return plan;
+            })
+            .catch(() => {
+                root.agyPlan = null;
+                root.agyPlanAt = Date.now();
+                root.agyPlanPending = null;
+                return null;
+            });
+        return root.agyPlanPending;
+    }
+
     function makeCtx() {
         return {
             home: root.home,
@@ -129,6 +176,8 @@ PlasmoidItem {
             readFile: root.readFile,
             readAntigravityQuota: () => root.runCommand(
                 "sh -c 'cd \"$HOME\" && exec timeout 20s agy -p /usage --output-format json --log-file /dev/null --print-timeout 15s 2>/dev/null'"),
+            readAntigravityPlan: root.readAntigravityPlan,
+            cache: {},
             persist: root.persistFile,
         };
     }
@@ -203,7 +252,7 @@ PlasmoidItem {
                 const pct = [u.windows.current, u.windows.weekly, u.windows.monthly]
                     .map(w => w && w.percent != null ? Math.round(w.percent) + "%" : "—")
                     .join("/");
-                return u.id + " " + pct;
+                return u.id + (u.plan ? " [" + u.plan + "]" : "") + " " + pct;
             }).join(" | "));
             render();
         }).catch(e => console.warn("wick: refresh failed:", e));

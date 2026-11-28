@@ -15,6 +15,8 @@
 //           -> Promise<{status, text}>     // (libsoup in gnome, XHR in plasma)
 //     readFile(path) -> Promise<string>,   // '' when the file is missing
 //     readAntigravityQuota?() -> Promise<string>, // agy /usage JSON
+//     readAntigravityPlan?() -> Promise<string>,  // Google AI Pro/Ultra/Free
+//     cache,                               // per-refresh memo (Antigravity rows share one agy read)
 //     persist(path, contents)              // atomic write (Grok token rotation)
 //   }
 //
@@ -1358,21 +1360,28 @@ function wickProvidersCore() {
 
     // --- Google Antigravity ---------------------------------------------------
     // agy /usage returns account quota without exposing the CLI's credentials.
-    var AGY_META = {id: 'antigravity', name: 'Antigravity', color: '#4285F4', source: 'cli'};
+    // Two independent pools are reported: the shared Gemini Models pool and the
+    // third-party Claude/GPT pool. They have separate 5-hour and weekly limits,
+    // so each is exposed as its own provider entry (and panel bar).
+    var AGY_META = {id: 'antigravity', name: 'Antigravity (Gemini)', color: '#4285F4', source: 'cli'};
+    var AGY_3P_META = {id: 'antigravity-3p', name: 'Antigravity (3P)',
+        color: '#a142f4', source: 'cli'};
 
     function resetIso(value) {
         if (!value)
             return null;
         var n = Date.parse(String(value));
-        if (!Number.isFinite(n))
+        // The API reports an epoch-zero reset for an untouched pool. That is
+        // "no reset scheduled", not a 1970 date.
+        if (!Number.isFinite(n) || n <= 0)
             return null;
         return new Date(n).toISOString();
     }
 
-    // {current, weekly}. remaining_fraction is remaining quota (0–1); Wick
-    // stores used percent, same as the other plan providers. A plan with no
-    // 5-hour bucket (free tier) leaves current null.
-    function parseAntigravitySummary(data) {
+    // {current, weekly} for one Antigravity pool. remaining_fraction is
+    // remaining quota (0–1); Wick stores used percent, same as the other plan
+    // providers. A plan with no 5-hour bucket (free tier) leaves current null.
+    function parseAntigravityPool(data, currentId, weeklyId, missingMessage) {
         var groups = data && data.groups;
         if (!Array.isArray(groups) || groups.length === 0)
             throw new Error('Unexpected Antigravity quota shape (keys: ' +
@@ -1382,33 +1391,91 @@ function wickProvidersCore() {
         var weekly = null;
         groups.forEach(function(group) {
             (group?.buckets || []).forEach(function(bucket) {
-                // Bucket IDs identify the shared Gemini pool independently of group order.
-                var id = bucket?.id;
-                if (id !== 'gemini-5h' && id !== 'gemini-weekly')
+                // Bucket IDs identify the pool independently of group order.
+                // (Older agy reports called the field bucketId.)
+                var id = bucket?.id ?? bucket?.bucketId;
+                if (id !== currentId && id !== weeklyId)
                     return;
                 var fraction = bucket.remaining_fraction;
+                if (fraction == null)
+                    fraction = bucket.remainingFraction;
                 if (bucket.disabled || !Number.isFinite(fraction) || fraction < 0 || fraction > 1)
                     return;
                 var used = Math.round((1 - fraction) * 100);
-                var reset = resetIso(bucket.reset_time);
-                if (id === 'gemini-5h' && !current)
+                var reset = resetIso(bucket.reset_time ?? bucket.resetTime);
+                if (id === currentId && !current)
                     current = window(null, null, used, reset, '5-hour window');
-                if (id === 'gemini-weekly' && !weekly)
+                if (id === weeklyId && !weekly)
                     weekly = window(null, null, used, reset, 'Weekly');
             });
         });
 
         if (!current && !weekly)
-            throw new Error('Antigravity quota response had no Gemini 5-hour or weekly buckets');
+            throw new Error(missingMessage);
         return {current: current, weekly: weekly};
     }
 
-    function antigravityFetch(ctx) {
-        var unavailable = 'Antigravity quota unavailable: install agy, sign in, and check /usage.';
+    // Shared Gemini Models pool (the original Antigravity row).
+    function parseAntigravitySummary(data) {
+        return parseAntigravityPool(data, 'gemini-5h', 'gemini-weekly',
+            'Antigravity quota response had no Gemini 5-hour or weekly buckets');
+    }
+
+    // Third-party Claude/GPT pool, reported by agy as the 3p-* buckets.
+    function parseAntigravityThirdPartySummary(data) {
+        return parseAntigravityPool(data, '3p-5h', '3p-weekly',
+            'Antigravity (3P) quota response had no 5-hour or weekly buckets');
+    }
+
+    // Both Antigravity rows read the same agy report. Coalesce that read per
+    // frontend refresh when the caller provides ctx.cache (all three frontends
+    // do), so enabling both rows runs agy once, not twice.
+    function antigravityQuotaText(ctx, unavailable) {
+        var cache = ctx.cache;
+        if (cache && cache.antigravityQuota)
+            return cache.antigravityQuota;
         if (!ctx.readAntigravityQuota)
             throw new Error(unavailable);
+        var pending = ctx.readAntigravityQuota();
+        if (cache)
+            cache.antigravityQuota = pending;
+        return pending;
+    }
 
-        return ctx.readAntigravityQuota().then(function(text) {
+    // The plan label (Google AI Pro / Ultra / Free) is not in /usage. The
+    // frontends probe it separately via the CLI's verbose loadCodeAssist log,
+    // so a missing/failed probe must never fail the quota fetch.
+    function antigravityPlan(ctx) {
+        if (!ctx.readAntigravityPlan)
+            return Promise.resolve(null);
+        var cache = ctx.cache;
+        if (cache && cache.antigravityPlan)
+            return cache.antigravityPlan;
+        var pending;
+        try {
+            pending = Promise.resolve(ctx.readAntigravityPlan());
+        } catch (e) {
+            pending = Promise.resolve(null);
+        }
+        pending = pending.then(function(plan) {
+            return plan ? String(plan) : null;
+        }, function() {
+            return null;
+        });
+        if (cache)
+            cache.antigravityPlan = pending;
+        return pending;
+    }
+
+    function antigravityFetchPool(ctx, meta, parse) {
+        var unavailable = 'Antigravity quota unavailable: install agy, sign in, and check /usage.';
+
+        return Promise.all([
+            antigravityQuotaText(ctx, unavailable),
+            antigravityPlan(ctx),
+        ]).then(function(results) {
+            var text = results[0];
+            var plan = results[1];
             if (!text)
                 throw new Error(unavailable);
             var report;
@@ -1417,18 +1484,36 @@ function wickProvidersCore() {
             } catch (e) {
                 throw new Error(unavailable);
             }
-            var wins = parseAntigravitySummary(report?.command?.data);
+            var errMsg = report?.error || report?.command?.error;
+            if (errMsg || String(report?.status ?? '').toUpperCase() === 'ERROR') {
+                if (/auth/i.test(String(errMsg ?? '')))
+                    throw new Error('Antigravity authentication required — run `agy` to sign in.');
+                throw new Error('Antigravity error: ' + (errMsg || 'status ERROR'));
+            }
+            if (!report?.command?.data)
+                throw new Error('Unexpected Antigravity report shape (keys: ' +
+                    Object.keys(report ?? {}).join(',') + ')');
+            var wins = parse(report.command.data);
             return usage({
-                id: AGY_META.id,
-                name: AGY_META.name,
-                color: AGY_META.color,
-                source: AGY_META.source,
+                id: meta.id,
+                name: meta.name,
+                color: meta.color,
+                source: meta.source,
+                plan: plan,
                 current: wins.current,
                 weekly: wins.weekly,
             });
         }, function() {
             throw new Error(unavailable);
         });
+    }
+
+    function antigravityFetch(ctx) {
+        return antigravityFetchPool(ctx, AGY_META, parseAntigravitySummary);
+    }
+
+    function antigravityThirdPartyFetch(ctx) {
+        return antigravityFetchPool(ctx, AGY_3P_META, parseAntigravityThirdPartySummary);
     }
 
     // --- registry ---------------------------------------------------------------------------------
@@ -1465,6 +1550,7 @@ function wickProvidersCore() {
         guarded(MINIMAX_META, minimaxFetch),
         guarded(DEVIN_META, devinFetch),
         guarded(AGY_META, antigravityFetch),
+        guarded(AGY_3P_META, antigravityThirdPartyFetch),
     ];
 
     // Declaration order = default order for new installs and for the settings list.
@@ -1515,6 +1601,7 @@ function wickProvidersCore() {
             normalizeOpencodeKey: normalizeOpencodeKey,
             parseTokenPlanRemains: parseTokenPlanRemains,
             parseAntigravitySummary: parseAntigravitySummary,
+            parseAntigravityThirdPartySummary: parseAntigravityThirdPartySummary,
             parseClaudeUsage: parseClaudeUsage,
             musePercent: musePercent,
             parseDevinCredentials: parseDevinCredentials,
