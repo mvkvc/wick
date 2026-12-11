@@ -203,9 +203,9 @@ export default class WickPrefs extends ExtensionPreferences {
         const group = new Adw.PreferencesGroup({title: 'Refresh'});
 
         const intervalRow = new Adw.ComboRow({title: 'Refresh interval',
-            model: Gtk.StringList.new(['1 minute', '5 minutes', '10 minutes', '15 minutes', '30 minutes', '1 hour'])});
-        const map = {'60': 0, '300': 1, '600': 2, '900': 3, '1800': 4, '3600': 5};
-        const back = [60, 300, 600, 900, 1800, 3600];
+            model: Gtk.StringList.new(['1 minute', '5 minutes', '10 minutes', '15 minutes', '20 minutes', '30 minutes', '1 hour'])});
+        const map = {'60': 0, '300': 1, '600': 2, '900': 3, '1200': 4, '1800': 5, '3600': 6};
+        const back = [60, 300, 600, 900, 1200, 1800, 3600];
         intervalRow.selected = map[String(settings.get_int('refresh-interval-seconds'))] ?? 1;
         intervalRow.connect('notify::selected', () => settings.set_int('refresh-interval-seconds', back[intervalRow.selected]));
         group.add(intervalRow);
