@@ -35,8 +35,11 @@ lint:
 # (no crash, no network) when run without credentials. The shared core is
 # copied in for the run; it is generated, not checked in.
 test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'rm -f contents/ui/lib/providers-core.js' EXIT
     cp ../shared/providers-core.js contents/ui/lib/
     qmltestrunner -platform offscreen -input tests/smoke.qml
-    rm contents/ui/lib/providers-core.js
 
 clean:
+    rm -f contents/ui/lib/providers-core.js

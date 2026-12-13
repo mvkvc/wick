@@ -31,3 +31,6 @@ uninstall:
 # Parse-check the applet, its Soup session, and the generated provider core.
 check: core
     gjs check-syntax.js
+
+clean:
+    rm -f {{src}}/providersCore.js

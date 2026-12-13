@@ -15,3 +15,6 @@ mod cinnamon 'cinnamon'
 # Check every frontend: QML parse + provider smoke tests, GNOME package
 # build, Cinnamon source parse.
 check: plasma::lint plasma::test gnome::zip cinnamon::check
+
+# Remove generated build and check artifacts from every frontend.
+clean: plasma::clean gnome::clean cinnamon::clean

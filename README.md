@@ -19,7 +19,7 @@ All three support **ChatGPT**, **Claude** (Pro / Max), **SpaceXSI** (Grok, forme
 
 - **Bars**: each enabled provider is a thin vertical track in the panel; the fill height = your 5-hour window percent (falling back to weekly/monthly for providers without a 5h window). Bars are green below 70% and yellow at 70% and above. If any 5-hour, weekly, or monthly quota reaches 100%, the provider bar fills completely and turns grey until that quota resets.
 - **Click**: popup shows the 5h / weekly / monthly percent per provider, each with the provider's own label (e.g. Ollama's session window), plus a Refresh-now action. Until anything is configured, clicking the panel icon opens the settings dialog directly.
-- **Refresh**: every 5 minutes by default (configurable: 1m / 5m / 10m / 15m / 30m / 1h).
+- **Refresh**: every 5 minutes by default (configurable: 1m / 5m / 10m / 15m / 20m / 30m / 1h).
 - **Reorder**: per-provider up/down controls in the settings dialog; the panel reflects the new order immediately.
 
 ## Per-provider setup
@@ -91,6 +91,8 @@ The repo is a flake with everything the frontends need to build and check:
 direnv allow        # loads the dev shell: just, gjs/glib/zip, qmldom/qmltestrunner
 just --list         # root recipes (cd into gnome/, plasma/, or cinnamon/ and run `just --list` there)
 just check          # plasma lint + tests, the GNOME package build, and the Cinnamon parse check
+just clean          # remove generated build/check artifacts
+nix flake check     # build and verify all packaged frontends via Nix
 ```
 
 (`direnv` + nix flakes must be enabled on the host; run `nix develop` instead of direnv if you prefer.)
@@ -120,6 +122,34 @@ src/
 
 ### KDE Plasma 6 (`plasma/`)
 
+#### NixOS (declarative via flake)
+
+The flake exposes `packages.<system>.plasma` (installing `share/plasma/plasmoids/org.cloudloom.wick`), `overlays.default` (`pkgs.wick-plasma`), and a NixOS module `nixosModules.plasma` that adds both the widget and `kdePackages.plasma5support`:
+
+```nix
+# flake.nix
+inputs.wick = {
+  url = "github:mvkvc/wick";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+```nix
+# configuration.nix (module — includes kdePackages.plasma5support)
+imports = [ inputs.wick.nixosModules.plasma ];
+programs.wick.plasma.enable = true;
+
+# or add the package directly (ensure kdePackages.plasma5support is also installed)
+environment.systemPackages = [
+  inputs.wick.packages.${pkgs.stdenv.hostPlatform.system}.plasma
+  pkgs.kdePackages.plasma5support
+];
+```
+
+> If you previously installed Wick mutably with `just plasma install`, remove `~/.local/share/plasma/plasmoids/org.cloudloom.wick` (`just plasma uninstall && just plasma restart`) after rebuilding NixOS — Plasma prioritizes user-local plasmoids over system packages. Existing widget settings in `~/.config/plasma-org.kde.plasma.desktop-appletsrc` are preserved.
+
+#### Local / mutable install
+
 ```sh
 just plasma install    # copies the widget into ~/.local/share/plasma/plasmoids/org.cloudloom.wick
 just plasma restart    # restarts plasmashell so it is picked up
@@ -131,8 +161,8 @@ Then right-click the panel → **Add Widgets** → search for **Wick**. Click th
 
 Notes:
 
-- **Requirement**: Plasma 6 keeps the QML dataengine API (CLI auth-file reads and token write-back) only in the compat package — make sure `kdePackages.plasma5support` is in `environment.systemPackages` so plasmashell can import `org.kde.plasma.plasma5support`. Without it the widget fails to load with `PlasmaCore.DataSource is not a type`-style errors.
-- **Credentials**: Codex / Claude / Grok / Muse / Devin reuse the same CLI auth files as the GNOME version (preferred over any pasted token). Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
+- **Requirement**: Plasma 6 keeps the QML dataengine API (CLI auth-file reads and token write-back) only in the compat package — make sure `kdePackages.plasma5support` is in `environment.systemPackages` (handled automatically by `nixosModules.plasma`) so plasmashell can import `org.kde.plasma.plasma5support`. Without it the widget fails to load with `PlasmaCore.DataSource is not a type`-style errors.
+- **Credentials**: Codex / Claude / Grok / Muse / Devin reuse the same CLI auth files as the GNOME version (preferred over any pasted token), and Antigravity uses the `agy` CLI. Pasted credentials are stored in the plasmoid config file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) in **plain text** — fine for a personal machine, but there is no KWallet integration yet.
 - Grok's rotated refresh token is written back to `~/.grok/auth.json`, and Claude's rotated OAuth credentials to `~/.claude/.credentials.json`, by shelling out once per refresh (base64 round-trip through the executable data engine; rewritten files are owner-only).
 - Each refresh logs one summary line to the journal (`journalctl --user -u plasma-plasmashell | grep 'wick:'`) — per-provider percents or errors; the only debug surface a plasmoid has.
 - Layout:
@@ -141,13 +171,15 @@ Notes:
 metadata.json          KPackage plasmoid metadata (org.cloudloom.wick)
 contents/
   config/main.xml      KConfig XT schema: order, enabled set, interval, tokens
-  config/config.qml    settings dialog (per-provider rows)
+  config/config.qml    config category index
   ui/main.qml          PlasmoidItem: refresh loop, config wiring
   ui/CompactBars.qml   panel bars
   ui/FullPanel.qml     popup detail
+  ui/config/
+    configGeneral.qml  settings dialog (per-provider rows)
   ui/lib/              HTTP transport + the Providers shim over the shared core
                        (providers-core.js is copied in from shared/ at install/test time)
-  tests/               qmltestrunner smoke tests
+tests/                 qmltestrunner smoke tests
 ```
 
 ### Cinnamon (`cinnamon/`)
@@ -164,7 +196,7 @@ Requirements: Cinnamon 6.0 or newer. That release pins Soup 3 in the desktop pro
 
 Notes:
 
-- **Credentials**: Codex / SpaceXSI / Muse / Devin reuse the same CLI auth files as the other frontends when the token cell is left empty. Pasted tokens are stored in the applet's config file (`~/.config/cinnamon/spices/wick@cloudloom.ai/`) in **plain text** — the settings list has no password cell. Fine for a personal machine.
+- **Credentials**: Codex / Claude / SpaceXSI / Muse / Devin reuse the same CLI auth files as the other frontends when the token cell is left empty, and Antigravity uses the `agy` CLI. Pasted tokens are stored in the applet's config file (`~/.config/cinnamon/spices/wick@cloudloom.ai/`) in **plain text** — the settings list has no password cell. Fine for a personal machine.
 - The Z.ai host (international or mainland) is one setting for every Z.ai row.
 - Each refresh logs one summary line through `global.log`. It shows up in Looking Glass (Melange) and in the Cinnamon session log.
 - Layout:
