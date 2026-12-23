@@ -205,6 +205,7 @@ KCM.SimpleKCM {
                             'ollama': "Ollama API key",
                             'opencode-go': "OpenCode API key (sk-…)",
                             'minimax': "MiniMax API key",
+                            'synthetic': "Synthetic API key (syn_…)",
                         }[row.modelData.type] ?? ""
                     text: row.modelData.token
                     onTextEdited: page.setEntryField(row.index, "token", text)

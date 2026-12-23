@@ -33,6 +33,8 @@ const PROVIDERS = [
      hint: 'Sign in with agy. Wick reads the Gemini pool from agy /usage.'},
     {id: 'antigravity-3p', name: 'Antigravity (3P)',
      hint: 'Sign in with agy. Wick reads the third-party Claude and GPT pool from agy /usage.'},
+    {id: 'synthetic', name: 'Synthetic', secret: 'synthetic',
+     hint: 'Paste your Synthetic API key (syn_...) from synthetic.new — Wick queries its official /v2/quotas endpoint.'},
 ];
 
 export default class WickPrefs extends ExtensionPreferences {

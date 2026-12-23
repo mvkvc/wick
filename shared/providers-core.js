@@ -1358,6 +1358,214 @@ function wickProvidersCore() {
         });
     }
 
+    // --- Synthetic ---------------------------------------------------------------------------
+    // Subscription quota via Synthetic's official GET /v2/quotas endpoint.
+    // API keys (`syn_...`) are created at synthetic.new and sent as a Bearer
+    // token. Current plans expose a single weekly credit allowance as
+    // planWeeklyLimit.percentRemaining (percentage points, 0-100); older
+    // responses used rollingFiveHourLimit + weeklyTokenLimit, and legacy
+    // responses used subscription. Search has its own hourly quota, which is
+    // not a plan window and is ignored here.
+    //
+    // Real response shapes (verified):
+    //   {"planWeeklyLimit":{"nextRegenAt":"…","percentRemaining":82.5,"nextRegenPercent":12.5}}
+    //   {"rollingFiveHourLimit":{"remaining":40,"max":135,"nextTickAt":"…",
+    //                            "tickPercent":0.1,"limited":false},
+    //    "weeklyTokenLimit":{"nextRegenAt":"…","percentRemaining":75}}
+    //   {"subscription":{"limit":135,"requests":33,"renewsAt":"…"}}
+    //   {"search":{"hourly":{"limit":250,"requests":10,"renewsAt":"…"}}}
+
+    var SYNTHETIC_META = {id: 'synthetic', name: 'Synthetic', color: '#6366f1', source: 'api'};
+    var SYNTHETIC_URL = 'https://api.synthetic.new/v2/quotas';
+
+    function syntheticNumber(value) {
+        if (value && typeof value === 'object')
+            value = value.val ?? value.value;
+        if (value == null || value === '')
+            return null;
+        var n = Number(value);
+        return Number.isFinite(n) ? n : null;
+    }
+
+    function syntheticPercent(value) {
+        var n = syntheticNumber(value);
+        if (n == null)
+            return null;
+        return Math.max(0, Math.min(100, n));
+    }
+
+    function syntheticResetAt(value) {
+        if (value == null || value === '')
+            return null;
+        if (typeof value === 'string') {
+            var text = value.trim();
+            if (!text)
+                return null;
+            var ms = Date.parse(text);
+            return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+        }
+        var n = syntheticNumber(value);
+        if (n == null || n <= 0)
+            return null;
+        return new Date(n < 1e12 ? n * 1000 : n).toISOString();
+    }
+
+    // Quota payloads are reported as what REMAINS; Wick stores used percent.
+    // percentRemaining is already in percentage points even below 1%, so do
+    // not treat small values as fractions.
+    function syntheticUsedFromRemaining(record) {
+        if (!record || typeof record !== 'object')
+            return null;
+        var remaining = syntheticPercent(
+            record.percentRemaining ?? record.remainingPercent ??
+            record.remaining_percent ?? record.percent_remaining);
+        if (remaining != null)
+            return syntheticPercent(100 - remaining);
+        return syntheticPercent(
+            record.percentUsed ?? record.usedPercent ??
+            record.used_percent ?? record.percent_used ??
+            record.percent);
+    }
+
+    function parseSyntheticQuota(resp) {
+        if (!resp || typeof resp !== 'object' || Array.isArray(resp))
+            throw new Error('Unexpected Synthetic usage response (not a JSON object)');
+
+        var data = resp.data && typeof resp.data === 'object' && !Array.isArray(resp.data)
+            ? resp.data : {};
+        function slot(name) {
+            var value = resp[name];
+            if (value === undefined || value === null)
+                value = data[name];
+            return value;
+        }
+        function pickString(obj, keys) {
+            for (var i = 0; i < keys.length; i++) {
+                var value = obj?.[keys[i]];
+                if (typeof value === 'string' && value.trim())
+                    return value.trim();
+            }
+            return null;
+        }
+
+        var planWeekly = slot('planWeeklyLimit');
+        var rolling = slot('rollingFiveHourLimit');
+        var weeklyToken = slot('weeklyTokenLimit');
+        var subscription = slot('subscription');
+
+        var current = null;
+        var weekly = null;
+
+        var planUsed = syntheticUsedFromRemaining(planWeekly);
+        if (planUsed != null) {
+            weekly = window(null, null, planUsed,
+                syntheticResetAt(planWeekly.nextRegenAt ?? planWeekly.next_regen_at ??
+                    planWeekly.renewsAt ?? planWeekly.renew_at),
+                'Weekly');
+        } else {
+            if (rolling && typeof rolling === 'object') {
+                var rollingUsed = null;
+                if (rolling.limited === true) {
+                    rollingUsed = 100;
+                } else {
+                    var max = syntheticNumber(rolling.max);
+                    var remaining = syntheticNumber(rolling.remaining);
+                    if (max != null && max > 0 && remaining != null)
+                        rollingUsed = syntheticPercent((max - remaining) / max * 100);
+                    else
+                        rollingUsed = syntheticPercent(rolling.percent);
+                }
+                if (rollingUsed != null) {
+                    current = window(null, null, rollingUsed,
+                        syntheticResetAt(rolling.nextTickAt ?? rolling.next_tick_at ??
+                            rolling.nextRegenAt ?? rolling.renewsAt),
+                        '5-hour window');
+                }
+            }
+            var weeklyUsed = syntheticUsedFromRemaining(weeklyToken);
+            if (weeklyUsed != null) {
+                weekly = window(null, null, weeklyUsed,
+                    syntheticResetAt(weeklyToken.nextRegenAt ?? weeklyToken.next_regen_at ??
+                        weeklyToken.renewsAt ?? weeklyToken.renew_at),
+                    'Weekly');
+            }
+            // Legacy responses counted subscription requests over the billing
+            // period; only use that counter when no newer window was reported.
+            if (!current && !weekly && subscription && typeof subscription === 'object') {
+                var limit = syntheticNumber(
+                    subscription.limit ?? subscription.max ??
+                    subscription.total ?? subscription.requestLimit);
+                var requests = syntheticNumber(
+                    subscription.requests ?? subscription.used ??
+                    subscription.usedRequests ?? subscription.requestCount);
+                if (requests == null && limit != null)
+                    requests = 0;
+                if (limit != null && limit > 0 && requests != null) {
+                    current = window(requests, limit,
+                        syntheticPercent(requests / limit * 100),
+                        syntheticResetAt(subscription.renewsAt ?? subscription.renews_at ??
+                            subscription.resetAt ?? subscription.resetsAt),
+                        '5-hour window');
+                }
+            }
+        }
+
+        var planKeys = ['plan', 'planName', 'plan_name', 'tier',
+            'subscriptionPlan', 'subscription_plan', 'package'];
+        var plan = pickString(resp, planKeys) || pickString(data, planKeys);
+        return {current: current, weekly: weekly, plan: plan};
+    }
+
+    function syntheticFetch(ctx) {
+        var key = String(ctx.secrets?.synthetic ?? '').trim();
+        if (key.toLowerCase().indexOf('bearer ') === 0)
+            key = key.slice('bearer '.length).trim();
+        if (!key)
+            return Promise.reject(new Error(
+                'No Synthetic API key: paste your key from synthetic.new in Wick settings.'));
+
+        return ctx.request({method: 'GET', url: SYNTHETIC_URL, headers: {
+            Authorization: 'Bearer ' + key,
+            Accept: 'application/json',
+        }}).then(function(resp) {
+            if (resp.status === 401 || resp.status === 403)
+                throw new Error('Synthetic rejected the API key — check it at synthetic.new ' +
+                    'or paste a new key in Wick settings.');
+            if (resp.status === 429)
+                throw new Error('Synthetic usage endpoint is rate-limited (HTTP 429) — ' +
+                    'try again in a few minutes.');
+            if (resp.status !== 200)
+                throw new Error('Synthetic API error: HTTP ' + resp.status);
+
+            var data;
+            try {
+                data = JSON.parse(resp.text);
+            } catch (e) {
+                throw new Error('Unexpected Synthetic usage response (not JSON)');
+            }
+            if (data?.error) {
+                var message = typeof data.error === 'string'
+                    ? data.error : (data.error.message ?? 'unknown error');
+                throw new Error('Synthetic API error: ' + message);
+            }
+
+            var wins = parseSyntheticQuota(data);
+            if (!wins.current && !wins.weekly)
+                throw new Error('Unexpected Synthetic usage response shape (keys: ' +
+                    Object.keys(data ?? {}).join(',') + ')');
+
+            return usage({
+                id: SYNTHETIC_META.id,
+                name: SYNTHETIC_META.name,
+                color: SYNTHETIC_META.color,
+                source: SYNTHETIC_META.source,
+                plan: wins.plan,
+                current: wins.current,
+                weekly: wins.weekly,
+            });
+        });
+    }
+
     // --- Google Antigravity ---------------------------------------------------
     // agy /usage returns account quota without exposing the CLI's credentials.
     // Two independent pools are reported: the shared Gemini Models pool and the
@@ -1551,6 +1759,7 @@ function wickProvidersCore() {
         guarded(DEVIN_META, devinFetch),
         guarded(AGY_META, antigravityFetch),
         guarded(AGY_3P_META, antigravityThirdPartyFetch),
+        guarded(SYNTHETIC_META, syntheticFetch),
     ];
 
     // Declaration order = default order for new installs and for the settings list.
@@ -1606,6 +1815,7 @@ function wickProvidersCore() {
             musePercent: musePercent,
             parseDevinCredentials: parseDevinCredentials,
             parseDevinQuotaUsage: parseDevinQuotaUsage,
+            parseSyntheticQuota: parseSyntheticQuota,
         },
     };
 }

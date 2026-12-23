@@ -11,7 +11,7 @@ Three frontends over one shared provider core:
 | [`cinnamon/`](cinnamon/) | Cinnamon applet (CJS, libsoup 3) — Cinnamon 6.0+ |
 | [`shared/`](shared/) | Shared provider core (`providers-core.js`), bundled into each frontend |
 
-All three frontends support **ChatGPT**, **Claude**, **SpaceXSI**, **Z.ai**, **Ollama Cloud**, **OpenCode**, **Muse**, **MiniMax**, **Devin**, and **Google Antigravity** (Gemini and 3P pools), with per-provider ordering and a configurable refresh interval. Query and parsing logic lives once in `shared/providers-core.js`; each frontend only handles display, settings, HTTP transport (Qt XHR on Plasma, libsoup 3 on GNOME and Cinnamon), and local file/CLI access.
+All three frontends support **ChatGPT**, **Claude**, **SpaceXSI**, **Z.ai**, **Ollama Cloud**, **OpenCode**, **Muse**, **MiniMax**, **Devin**, **Google Antigravity** (Gemini and 3P pools), and **Synthetic**, with per-provider ordering and a configurable refresh interval. Query and parsing logic lives once in `shared/providers-core.js`; each frontend only handles display, settings, HTTP transport (Qt XHR on Plasma, libsoup 3 on GNOME and Cinnamon), and local file/CLI access.
 
 > [!NOTE]
 > Wick is an unofficial side project. Several providers (ChatGPT, Claude, SpaceXSI, OpenCode, Muse, Devin) rely on undocumented endpoints that may change without notice. When a provider fails, Wick surfaces the error in the popup rather than faking numbers.
@@ -54,6 +54,9 @@ Run `devin auth login` once so Wick can reuse `~/.local/share/devin/credentials.
 
 ### Google Antigravity (CLI)
 Exposes two independent quota pools as separate rows — **Antigravity (Gemini)** and **Antigravity (3P)** (Claude/GPT) — with 5-hour and weekly windows (falling back to weekly on weekly-only plans) plus the account plan name. Sign in with `agy`; Wick runs `agy /usage` in JSON mode once per refresh and shares the result between both rows.
+
+### Synthetic (official API)
+Create an API key (`syn_...`) at https://synthetic.new and paste it into settings. Queries `GET https://api.synthetic.new/v2/quotas` and reports the weekly credit allowance from `planWeeklyLimit` (shown as used rather than remaining). Older responses with rolling 5-hour / weekly token limits or the legacy subscription counter fall back automatically; the separate hourly search quota is not shown.
 
 ## Installation
 

@@ -66,6 +66,7 @@
                     "Ollama Cloud": "ollama",
                     "OpenCode": "opencode-go",
                     "SpaceXSI": "x",
+                    "Synthetic": "synthetic",
                     "Z.ai": "zai"
                 }
             },
