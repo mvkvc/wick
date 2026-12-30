@@ -35,6 +35,8 @@ const PROVIDERS = [
      hint: 'Sign in with agy. Wick reads the third-party Claude and GPT pool from agy /usage.'},
     {id: 'vercel', name: 'Vercel Token Pass', secret: 'vercel',
      hint: 'Paste a team Vercel AI Gateway API key — Wick queries /v1/credits for Token Pass 5-hour and monthly usage.'},
+    {id: 'synthetic', name: 'Synthetic', secret: 'synthetic',
+     hint: 'Paste your Synthetic API key (syn_...) from synthetic.new — Wick queries its official /v2/quotas endpoint.'},
 ];
 
 export default class WickPrefs extends ExtensionPreferences {

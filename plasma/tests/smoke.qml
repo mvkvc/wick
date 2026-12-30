@@ -26,18 +26,19 @@ TestCase {
         // Removed providers are dropped: MiMo's cookie flow, DeepSeek's balance row.
         verify(!order.includes("xiaomi-mimo"));
         verify(!order.includes("deepseek"));
-        compare(order.length, 12);
+        compare(order.length, 13);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
         verify(Providers.KNOWN_IDS.includes("devin"));
         verify(Providers.KNOWN_IDS.includes("antigravity"));
         verify(Providers.KNOWN_IDS.includes("antigravity-3p"));
         verify(Providers.KNOWN_IDS.includes("vercel"));
+        verify(Providers.KNOWN_IDS.includes("synthetic"));
         verify(Providers.KNOWN_IDS.includes("claude"));
         verify(!Providers.KNOWN_IDS.includes("xiaomi-mimo"));
         verify(!Providers.KNOWN_IDS.includes("deepseek"));
         // Legacy id: stored 'supergrok' rows resolve as SpaceXSI.
-        compare(Providers.resolveOrder(["supergrok"]).length, 12);
+        compare(Providers.resolveOrder(["supergrok"]).length, 13);
         verify(Providers.resolveOrder(["supergrok"]).includes("x"));
         compare(Providers.byId("supergrok").id, "x");
     }
@@ -296,6 +297,52 @@ TestCase {
             try { T.parseVercelCredits({balance: "95.50", token_pass: null}); return false; }
             catch (e) { return String(e).includes("No active Vercel Token Pass"); }
         })());
+
+        // Synthetic: current plans report planWeeklyLimit.percentRemaining in
+        // percentage points (values below 1% must not be scaled as fractions).
+        const syntheticPlan = T.parseSyntheticQuota({
+            planWeeklyLimit: {
+                nextRegenAt: "2026-11-22T12:00:00.000Z",
+                percentRemaining: 82.5, nextRegenPercent: 12.5,
+            },
+            subscription: {limit: 135, requests: 90, renewsAt: "2026-11-22T02:00:00Z"},
+            search: {hourly: {limit: 250, requests: 10, renewsAt: "2026-11-22T01:00:00Z"}},
+        });
+        verify(syntheticPlan.current === null);
+        compare(syntheticPlan.weekly.percent, 17.5);
+        compare(syntheticPlan.weekly.label, "Weekly");
+        compare(syntheticPlan.weekly.resetsAt, "2026-11-22T12:00:00.000Z");
+        compare(T.parseSyntheticQuota({
+            planWeeklyLimit: {percentRemaining: 0.4},
+        }).weekly.percent, 99.6);
+
+        // Previous-generation plans report rolling 5-hour + weekly token limits.
+        const syntheticRolling = T.parseSyntheticQuota({
+            rollingFiveHourLimit: {
+                remaining: 40, max: 135, nextTickAt: "2026-11-22T15:00:00Z",
+                tickPercent: 0.1, limited: false,
+            },
+            weeklyTokenLimit: {
+                nextRegenAt: "2026-11-23T00:00:00Z", percentRemaining: 75,
+            },
+        });
+        compare(syntheticRolling.current.percent, 70.37037037037037);
+        compare(syntheticRolling.current.resetsAt, "2026-11-22T15:00:00.000Z");
+        compare(syntheticRolling.weekly.percent, 25);
+        compare(T.parseSyntheticQuota({
+            rollingFiveHourLimit: {remaining: 0, max: 135, limited: true},
+        }).current.percent, 100);
+
+        // Legacy counter and search-only / usage-based responses.
+        const syntheticLegacy = T.parseSyntheticQuota({
+            subscription: {limit: 135, requests: 33, renewsAt: "2026-11-22T02:00:00Z"},
+            search: {hourly: {limit: 250, requests: 10, renewsAt: "2026-11-22T01:00:00Z"}},
+        });
+        compare(syntheticLegacy.current.percent, 24.444444444444443);
+        compare(syntheticLegacy.weekly, null);
+        verify(T.parseSyntheticQuota({
+            search: {hourly: {limit: 250, requests: 0, renewsAt: "2026-11-22T01:00:00Z"}},
+        }).current === null);
     }
 
     // ---------- async error-path per provider ----------
@@ -335,6 +382,34 @@ TestCase {
         compare(requests[1].headers.Authorization, 'Bearer fresh-access');
         compare(requests[2].headers.Authorization, 'Bearer fresh-access');
         compare(persisted['https://auth.x.ai::test'].refresh_token, 'rotated-refresh');
+    }
+
+    function test_syntheticQuota() {
+        let result = null;
+        const requests = [];
+        Core.wickProvidersCore().byId('synthetic').fetch({
+            home: '/test', secrets: {synthetic: 'syn_test_key'}, settings: {},
+            request: function(opts) {
+                requests.push(opts);
+                return Promise.resolve({status: 200, text: JSON.stringify({
+                    planWeeklyLimit: {
+                        nextRegenAt: '2026-11-22T12:00:00.000Z',
+                        percentRemaining: 82.5, nextRegenPercent: 12.5,
+                    },
+                    search: {hourly: {limit: 250, requests: 10}},
+                })});
+            },
+        }).then(r => { result = r; });
+        tryVerify(() => result !== null, 10000);
+        compare(result.error, null);
+        compare(result.name, 'Synthetic');
+        compare(result.source, 'api');
+        compare(result.windows.current, null);
+        compare(result.windows.weekly.percent, 17.5);
+        compare(result.windows.weekly.resetsAt, '2026-11-22T12:00:00.000Z');
+        compare(requests.length, 1);
+        compare(requests[0].url, 'https://api.synthetic.new/v2/quotas');
+        compare(requests[0].headers.Authorization, 'Bearer syn_test_key');
     }
 
     function test_devinQuota() {
@@ -627,7 +702,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 12);
+        compare(fetchResults.length, 13);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");

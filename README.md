@@ -11,7 +11,7 @@ Three frontends over one shared provider core:
 | [`cinnamon/`](cinnamon/) | Cinnamon applet (CJS, libsoup 3) — Cinnamon 6.0+ |
 | [`shared/`](shared/) | Shared provider core (`providers-core.js`), bundled into each frontend |
 
-All three frontends support **ChatGPT**, **Claude**, **SpaceXSI**, **Z.ai**, **Ollama Cloud**, **OpenCode**, **Muse**, **MiniMax**, **Devin**, **Google Antigravity** (Gemini and 3P pools), and **Vercel Token Pass**, with per-provider ordering and a configurable refresh interval. Query and parsing logic lives once in `shared/providers-core.js`; each frontend only handles display, settings, HTTP transport (Qt XHR on Plasma, libsoup 3 on GNOME and Cinnamon), and local file/CLI access.
+All three frontends support **ChatGPT**, **Claude**, **SpaceXSI**, **Z.ai**, **Ollama Cloud**, **OpenCode**, **Muse**, **MiniMax**, **Devin**, **Google Antigravity** (Gemini and 3P pools), **Synthetic**, and **Vercel Token Pass**, with per-provider ordering and a configurable refresh interval. Query and parsing logic lives once in `shared/providers-core.js`; each frontend only handles display, settings, HTTP transport (Qt XHR on Plasma, libsoup 3 on GNOME and Cinnamon), and local file/CLI access.
 
 > [!NOTE]
 > Wick is an unofficial side project. Several providers (ChatGPT, Claude, SpaceXSI, OpenCode, Muse, Devin) rely on undocumented endpoints that may change without notice. When a provider fails, Wick surfaces the error in the popup rather than faking numbers.
@@ -57,6 +57,9 @@ Exposes two independent quota pools as separate rows — **Antigravity (Gemini)*
 
 ### Vercel Token Pass (official API)
 Create a team AI Gateway API key in Vercel (a standard key, Token Pass-scoped key, or OIDC token) and paste it into settings. Queries `GET https://ai-gateway.vercel.sh/v1/credits` and reports the Token Pass fixed 5-hour window and monthly allowance from the response's `token_pass` object (Token Pass Plus has no 5-hour window, so only the monthly allowance is shown). Both windows are shared across the team; the API key must be able to read team credits.
+
+### Synthetic (official API)
+Create an API key (`syn_...`) at https://synthetic.new and paste it into settings. Queries `GET https://api.synthetic.new/v2/quotas` and reports the weekly credit allowance from `planWeeklyLimit` (shown as used rather than remaining). Older responses with rolling 5-hour / weekly token limits or the legacy subscription counter fall back automatically; the separate hourly search quota is not shown.
 
 ## Installation
 

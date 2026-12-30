@@ -66,6 +66,7 @@
                     "Ollama Cloud": "ollama",
                     "OpenCode": "opencode-go",
                     "SpaceXSI": "x",
+                    "Synthetic": "synthetic",
                     "Vercel Token Pass": "vercel",
                     "Z.ai": "zai"
                 }
