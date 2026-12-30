@@ -197,6 +197,7 @@ export default class WickExtension extends Extension {
                 'meta-muse': secrets.lookup('meta-muse'),
                 minimax: secrets.lookup('minimax'),
                 devin: secrets.lookup('devin'),
+                vercel: secrets.lookup('vercel'),
             },
             settings: {
                 zaiHost: this._settings.get_string('zai-host'),

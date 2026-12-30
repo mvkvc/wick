@@ -1358,6 +1358,120 @@ function wickProvidersCore() {
         });
     }
 
+    // --- Vercel Token Pass ----------------------------------------------------------------
+    // Token Pass usage via Vercel AI Gateway's official credits endpoint.
+    // Any AI Gateway credential works (standard API key, Token Pass-scoped
+    // key, or OIDC token), sent as a Bearer token. The response reports the
+    // team's Token Pass allowance in USD: `token_pass.remaining` and
+    // `resets_at` for the monthly pass, plus a `window` with `limit`, `used`,
+    // `started_at` and `resets_at` for the fixed 5-hour window on Token Pass.
+    // Token Pass Plus has no 5-hour window. The live API also reports the
+    // monthly `granted` amount (undocumented); when absent, the documented
+    // 5-hour cap (20% of the monthly grant) lets us derive the monthly grant.
+    //
+    // Documented response shape:
+    //   { balance: '95.50', total_used: '4.50', token_pass: {
+    //       granted: '20', remaining: '12.34', resets_at: '2026-12-01T00:00:00.000Z',
+    //       window: { limit: '4.00', used: '1.25',
+    //                 started_at: '2026-11-15T12:00:00.000Z',
+    //                 resets_at: '2026-11-15T17:00:00.000Z' } } }
+
+    var VERCEL_META = {id: 'vercel', name: 'Vercel Token Pass', color: '#000000', source: 'api'};
+    var VERCEL_CREDITS_URL = 'https://ai-gateway.vercel.sh/v1/credits';
+
+    function vercelUsd(value) {
+        if (typeof value === 'string') {
+            var text = value.trim();
+            if (!/^\d+(?:\.\d+)?$/.test(text))
+                return null;
+            value = Number(text);
+        }
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
+            return null;
+        return value;
+    }
+
+    function vercelPercent(used, limit) {
+        if (!(limit > 0))
+            return null;
+        return Math.max(0, Math.min(100, used / limit * 100));
+    }
+
+    function parseVercelCredits(resp) {
+        if (!resp || typeof resp !== 'object' || Array.isArray(resp))
+            throw new Error('Unexpected Vercel AI Gateway credits response.');
+        var pass = resp.token_pass;
+        if (pass == null)
+            throw new Error('No active Vercel Token Pass on this team (or the key cannot read it).');
+        if (typeof pass !== 'object' || Array.isArray(pass))
+            throw new Error('Unexpected Vercel Token Pass response.');
+
+        var rawWindow = pass.window && typeof pass.window === 'object' &&
+            !Array.isArray(pass.window) ? pass.window : null;
+        var windowLimit = rawWindow ? vercelUsd(rawWindow.limit) : null;
+        var windowUsed = rawWindow ? vercelUsd(rawWindow.used) : null;
+
+        var current = null;
+        if (rawWindow && windowLimit != null && windowLimit > 0 && windowUsed != null) {
+            current = window(windowUsed, windowLimit,
+                vercelPercent(windowUsed, windowLimit),
+                resetIso(rawWindow.resets_at), '5-hour window', 'usd');
+        }
+
+        var granted = vercelUsd(pass.granted);
+        if ((granted == null || granted <= 0) && windowLimit != null && windowLimit > 0)
+            granted = windowLimit * 5;
+        var remaining = vercelUsd(pass.remaining);
+
+        var monthly = null;
+        if (granted != null && granted > 0 && remaining != null) {
+            var monthlyUsed = Math.max(granted - remaining, 0);
+            monthly = window(monthlyUsed, granted,
+                vercelPercent(monthlyUsed, granted),
+                resetIso(pass.resets_at), 'Monthly', 'usd');
+        }
+
+        if (!current && !monthly)
+            throw new Error('Vercel Token Pass response had no usable usage windows.');
+        return {current: current, monthly: monthly};
+    }
+
+    function vercelFetch(ctx) {
+        var key = String(ctx.secrets?.vercel ?? '').trim();
+        if (key.toLowerCase().indexOf('bearer ') === 0)
+            key = key.slice('bearer '.length).trim();
+        if (!key)
+            return Promise.reject(new Error(
+                'No Vercel AI Gateway API key: paste a team AI Gateway key in Wick settings.'));
+
+        return ctx.request({method: 'GET', url: VERCEL_CREDITS_URL, headers: {
+            Authorization: 'Bearer ' + key,
+            Accept: 'application/json',
+        }}).then(function(resp) {
+            if (resp.status === 401 || resp.status === 403)
+                throw new Error('Vercel AI Gateway rejected the API key (HTTP ' + resp.status +
+                    ') — use a team AI Gateway API key and paste it in Wick settings.');
+            if (resp.status !== 200)
+                throw new Error('Vercel AI Gateway API error: HTTP ' + resp.status);
+
+            var data;
+            try {
+                data = JSON.parse(resp.text);
+            } catch (e) {
+                throw new Error('Unexpected Vercel AI Gateway response (not JSON).');
+            }
+            var wins = parseVercelCredits(data);
+            return usage({
+                id: VERCEL_META.id,
+                name: VERCEL_META.name,
+                color: VERCEL_META.color,
+                source: VERCEL_META.source,
+                current: wins.current,
+                monthly: wins.monthly,
+            });
+        });
+    }
+
     // --- Google Antigravity ---------------------------------------------------
     // agy /usage returns account quota without exposing the CLI's credentials.
     // Two independent pools are reported: the shared Gemini Models pool and the
@@ -1551,6 +1665,7 @@ function wickProvidersCore() {
         guarded(DEVIN_META, devinFetch),
         guarded(AGY_META, antigravityFetch),
         guarded(AGY_3P_META, antigravityThirdPartyFetch),
+        guarded(VERCEL_META, vercelFetch),
     ];
 
     // Declaration order = default order for new installs and for the settings list.
@@ -1606,6 +1721,7 @@ function wickProvidersCore() {
             musePercent: musePercent,
             parseDevinCredentials: parseDevinCredentials,
             parseDevinQuotaUsage: parseDevinQuotaUsage,
+            parseVercelCredits: parseVercelCredits,
         },
     };
 }

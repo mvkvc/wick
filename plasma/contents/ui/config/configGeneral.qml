@@ -205,6 +205,7 @@ KCM.SimpleKCM {
                             'ollama': "Ollama API key",
                             'opencode-go': "OpenCode API key (sk-…)",
                             'minimax': "MiniMax API key",
+                            'vercel': "Vercel AI Gateway API key",
                         }[row.modelData.type] ?? ""
                     text: row.modelData.token
                     onTextEdited: page.setEntryField(row.index, "token", text)

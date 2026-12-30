@@ -26,17 +26,18 @@ TestCase {
         // Removed providers are dropped: MiMo's cookie flow, DeepSeek's balance row.
         verify(!order.includes("xiaomi-mimo"));
         verify(!order.includes("deepseek"));
-        compare(order.length, 11);
+        compare(order.length, 12);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
         verify(Providers.KNOWN_IDS.includes("devin"));
         verify(Providers.KNOWN_IDS.includes("antigravity"));
         verify(Providers.KNOWN_IDS.includes("antigravity-3p"));
+        verify(Providers.KNOWN_IDS.includes("vercel"));
         verify(Providers.KNOWN_IDS.includes("claude"));
         verify(!Providers.KNOWN_IDS.includes("xiaomi-mimo"));
         verify(!Providers.KNOWN_IDS.includes("deepseek"));
         // Legacy id: stored 'supergrok' rows resolve as SpaceXSI.
-        compare(Providers.resolveOrder(["supergrok"]).length, 11);
+        compare(Providers.resolveOrder(["supergrok"]).length, 12);
         verify(Providers.resolveOrder(["supergrok"]).includes("x"));
         compare(Providers.byId("supergrok").id, "x");
     }
@@ -236,6 +237,65 @@ TestCase {
         });
         compare(pctClaude.current.percent, 22);
         compare(pctClaude.weekly.percent, 3);
+
+        // Vercel Token Pass: the 5-hour window comes from `token_pass.window`
+        // and the monthly allowance from `granted` - `remaining`. Amounts are
+        // USD, so they are kept alongside the computed percentages.
+        const vercel = T.parseVercelCredits({
+            balance: "95.50", total_used: "4.50",
+            token_pass: {
+                granted: "20", remaining: "15",
+                resets_at: "2026-12-01T00:00:00.000Z",
+                window: {
+                    limit: "4.00", used: "1.25",
+                    started_at: "2026-11-15T12:00:00.000Z",
+                    resets_at: "2026-11-15T17:00:00.000Z",
+                },
+            },
+        });
+        compare(vercel.current.percent, 31.25);
+        compare(vercel.current.used, 1.25);
+        compare(vercel.current.limit, 4);
+        compare(vercel.current.unit, "usd");
+        compare(vercel.current.label, "5-hour window");
+        compare(vercel.current.resetsAt, "2026-11-15T17:00:00.000Z");
+        compare(vercel.monthly.percent, 25);
+        compare(vercel.monthly.used, 5);
+        compare(vercel.monthly.limit, 20);
+        compare(vercel.monthly.unit, "usd");
+        compare(vercel.monthly.label, "Monthly");
+        compare(vercel.monthly.resetsAt, "2026-12-01T00:00:00.000Z");
+
+        // Token Pass Plus reports no 5-hour window: only the monthly allowance.
+        const vercelPlus = T.parseVercelCredits({
+            token_pass: {
+                granted: "20", remaining: "0",
+                resets_at: "2026-12-01T00:00:00Z", window: null,
+            },
+        });
+        verify(vercelPlus.current === null);
+        compare(vercelPlus.monthly.percent, 100);
+
+        // Without the live `granted` field, the documented 20%-of-monthly
+        // 5-hour cap lets us derive the monthly grant.
+        const vercelDoc = T.parseVercelCredits({
+            token_pass: {
+                remaining: "13", resets_at: "2026-12-01T00:00:00.000Z",
+                window: {
+                    limit: "4.00", used: "1.25",
+                    resets_at: "2026-11-15T17:00:00.000Z",
+                },
+            },
+        });
+        compare(vercelDoc.current.percent, 31.25);
+        compare(vercelDoc.monthly.percent, 35);
+        compare(vercelDoc.monthly.limit, 20);
+
+        // No active pass is surfaced as an error, not as empty usage.
+        verify((function() {
+            try { T.parseVercelCredits({balance: "95.50", token_pass: null}); return false; }
+            catch (e) { return String(e).includes("No active Vercel Token Pass"); }
+        })());
     }
 
     // ---------- async error-path per provider ----------
@@ -319,6 +379,40 @@ TestCase {
         compare(requests[0].url, "https://api.devin.ai/v3/self");
         compare(requests[1].url, "https://api.devin.ai/org-billing/billing/quota/usage");
         compare(requests[1].headers.Authorization, "Bearer devin-session-test");
+    }
+
+    function test_vercelTokenPass() {
+        let result = null;
+        const requests = [];
+        Core.wickProvidersCore().byId('vercel').fetch({
+            home: '/test', secrets: {vercel: 'Bearer vck_test_key'}, settings: {},
+            request: function(opts) {
+                requests.push(opts);
+                return Promise.resolve({status: 200, text: JSON.stringify({
+                    balance: '95.50', total_used: '4.50',
+                    token_pass: {
+                        granted: '20', remaining: '15',
+                        resets_at: '2026-12-01T00:00:00.000Z',
+                        window: {
+                            limit: '4.00', used: '1.25',
+                            started_at: '2026-11-15T12:00:00.000Z',
+                            resets_at: '2026-11-15T17:00:00.000Z',
+                        },
+                    },
+                })});
+            },
+        }).then(r => { result = r; });
+        tryVerify(() => result !== null, 10000);
+        compare(result.error, null);
+        compare(result.name, 'Vercel Token Pass');
+        compare(result.source, 'api');
+        compare(result.windows.current.percent, 31.25);
+        compare(result.windows.current.resetsAt, '2026-11-15T17:00:00.000Z');
+        compare(result.windows.monthly.percent, 25);
+        compare(result.windows.monthly.resetsAt, '2026-12-01T00:00:00.000Z');
+        compare(requests.length, 1);
+        compare(requests[0].url, 'https://ai-gateway.vercel.sh/v1/credits');
+        compare(requests[0].headers.Authorization, 'Bearer vck_test_key');
     }
 
     function test_antigravityCliQuota() {
@@ -533,7 +627,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 11);
+        compare(fetchResults.length, 12);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");

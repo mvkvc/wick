@@ -33,6 +33,8 @@ const PROVIDERS = [
      hint: 'Sign in with agy. Wick reads the Gemini pool from agy /usage.'},
     {id: 'antigravity-3p', name: 'Antigravity (3P)',
      hint: 'Sign in with agy. Wick reads the third-party Claude and GPT pool from agy /usage.'},
+    {id: 'vercel', name: 'Vercel Token Pass', secret: 'vercel',
+     hint: 'Paste a team Vercel AI Gateway API key — Wick queries /v1/credits for Token Pass 5-hour and monthly usage.'},
 ];
 
 export default class WickPrefs extends ExtensionPreferences {
