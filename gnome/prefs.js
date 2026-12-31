@@ -19,14 +19,22 @@ const PROVIDERS = [
      hint: 'Run `grok login` so Wick can reuse ~/.grok/auth.json, or paste an access token.'},
     {id: 'zai', name: 'Z.ai', secret: 'zai',
      hint: 'Paste your Z.ai coding-plan token (sent as-is, no "Bearer" prefix).'},
+    {id: 'near', name: 'NEAR AI Cloud', secret: 'near',
+     hint: 'Use a Cloud Platform access token and the organization UUID.'},
+    {id: 'inference', name: 'Inference.net',
+     hint: 'Run inf auth login. Wick reads the active team’s balance.'},
+    {id: 'inference-pass', name: 'Inference.net Pass', secret: 'inference-pass',
+     hint: 'Use an Inference Pass plan key for weekly or monthly allowances.'},
+    {id: 'deepseek', name: 'DeepSeek', secret: 'deepseek',
+     hint: 'Paste a DeepSeek API key and set the allowance in your account currency.'},
     {id: 'ollama', name: 'Ollama Cloud', secret: 'ollama',
      hint: 'Paste your Ollama API key (from ollama.com/settings/keys).'},
     {id: 'opencode-go', name: 'OpenCode', secret: 'opencode-go',
-     hint: 'Run `opencode auth login` and paste the opencode-go API key (sk-..., also in ~/.local/share/opencode/auth.json), or copy it from the console workspace Keys page.'},
+     hint: 'Paste an OpenCode Go API key.'},
     {id: 'meta-muse', name: 'Muse', secret: 'meta-muse', cliLogin: 'muse',
      hint: 'Run `muse login` once and Wick reuses the key from ~/.config/muse/auth.json — or paste a Meta API key (LLM|…). Requires a Muse Code subscription plan.'},
     {id: 'minimax', name: 'MiniMax', secret: 'minimax',
-     hint: 'Paste your API key from platform.minimax.io — sent as-is to the official quota endpoint; problems surface verbatim.'},
+     hint: 'Paste your MiniMax API key from platform.minimax.io.'},
     {id: 'devin', name: 'Devin', secret: 'devin', cliLogin: 'devin',
      hint: 'Run `devin auth login` once and Wick reuses ~/.local/share/devin/credentials.toml — or paste a Devin session token / `cog_` personal access token.'},
     {id: 'antigravity', name: 'Antigravity (Gemini)',
@@ -134,7 +142,7 @@ export default class WickPrefs extends ExtensionPreferences {
     }
 
     _makeLoginRow(settings, p) {
-        if (!p.secret)
+        if (!p.secret && p.id !== 'inference')
             return new Adw.ActionRow({title: p.name, subtitle: p.hint});
 
         const row = new Adw.ExpanderRow({title: p.name});
@@ -143,8 +151,27 @@ export default class WickPrefs extends ExtensionPreferences {
         const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6, margin_top: 6, margin_bottom: 6, margin_start: 12, margin_end: 12});
         row.add_row(box);
 
+        if (['ollama', 'deepseek', 'near', 'inference'].includes(p.id)) {
+            const key = p.id + '-target';
+            const target = Adw.SpinRow.new_with_range(0.01, 100000000, 0.01);
+            target.digits = 2;
+            target.title = p.id === 'deepseek' ? 'Allowance (account currency)' : 'Allowance (USD)';
+            target.value = settings.get_double(key);
+            target.connect('notify::value', () => settings.set_double(key, target.value));
+            row.add_row(target);
+        }
+        if (p.id === 'near') {
+            const org = new Adw.EntryRow({title: 'Organization UUID', text: settings.get_string('near-org')});
+            org.connect('changed', () => settings.set_string('near-org', org.text.trim()));
+            row.add_row(org);
+        }
+        if (p.id === 'inference') {
+            box.append(new Gtk.Label({label: p.hint, wrap: true, xalign: 0}));
+            return row;
+        }
+
         const entry = new Gtk.PasswordEntry({
-            placeholder_text: p.cliLogin ? `optional - uses ${p.cliLogin} login` : 'Paste token or API key…',
+            placeholder_text: p.id === 'near' ? 'Cloud Platform access token' : p.cliLogin ? `optional - uses ${p.cliLogin} login` : 'Paste token or API key…',
             show_peek_icon: true,
         });
         const existing = secrets.lookup(p.secret);
@@ -210,7 +237,7 @@ export default class WickPrefs extends ExtensionPreferences {
             model: Gtk.StringList.new(['1 minute', '5 minutes', '10 minutes', '15 minutes', '20 minutes', '30 minutes', '1 hour'])});
         const map = {'60': 0, '300': 1, '600': 2, '900': 3, '1200': 4, '1800': 5, '3600': 6};
         const back = [60, 300, 600, 900, 1200, 1800, 3600];
-        intervalRow.selected = map[String(settings.get_int('refresh-interval-seconds'))] ?? 1;
+        intervalRow.selected = map[String(settings.get_int('refresh-interval-seconds'))] ?? 3;
         intervalRow.connect('notify::selected', () => settings.set_int('refresh-interval-seconds', back[intervalRow.selected]));
         group.add(intervalRow);
 

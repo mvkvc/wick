@@ -3,7 +3,7 @@
 // type from a dropdown, and the same type may be added more than once (two
 // subscriptions, each with its own credential).
 // Each row is stored as one JSON string in the providerEntries StringList:
-//   {"type": "<provider id>", "token": "...", "label": "..."}
+//   {type, token, label} plus target or org where applicable.
 //
 // All cfg_* access is id-qualified (page.cfg_*) on purpose: inside function
 // bodies and Qt.callLater closures the bare identifiers are not reliably
@@ -21,7 +21,7 @@ import "../lib/Providers.js" as Providers
 KCM.SimpleKCM {
     id: page
 
-    property int cfg_refreshInterval: 300
+    property int cfg_refreshInterval: 900
     property var cfg_providerEntries: []
 
     readonly property var providerMeta: Providers.all().map(p => ({
@@ -39,9 +39,18 @@ KCM.SimpleKCM {
         return providerMeta.find(m => m.id === id) ?? null;
     }
 
-    // Local working copy — [{type, token, label}]. Written back to
+    // Local working copy. Written back to
     // cfg_providerEntries on every change so the dialog's OK/Apply persists.
     property var entries: []
+
+    function providerRow(type, data) {
+        const entry = {type: type, label: String(data.label ?? ""), token: String(data.token ?? "")};
+        if (Providers.CREDIT_DEFAULTS[type])
+            entry.target = Number(data.target) > 0 ? Number(data.target) : Providers.CREDIT_DEFAULTS[type];
+        if (type === "near")
+            entry.org = String(data.org ?? "");
+        return entry;
+    }
 
     function persist() {
         page.cfg_providerEntries = page.entries.map(e => JSON.stringify(e));
@@ -93,8 +102,7 @@ KCM.SimpleKCM {
             let o = null;
             try { o = JSON.parse(s); } catch (e) {}
             if (o && typeof o.type === "string" && page.metaById(o.type))
-                list.push({type: o.type, token: String(o.token ?? ""),
-                           label: String(o.label ?? "")});
+                list.push(page.providerRow(o.type, o));
         }
         page.entries = list;
         intervalBox.currentIndex = intervalBox.indexOfValue(page.cfg_refreshInterval);
@@ -154,7 +162,10 @@ KCM.SimpleKCM {
                 required property var modelData  // {type, token, label}
 
                 readonly property var meta: page.metaById(row.modelData.type)
-                readonly property bool antigravityCli:
+                readonly property bool hasAllowance: !!Providers.CREDIT_DEFAULTS[row.modelData.type]
+                readonly property bool compact: hasAllowance && width < Kirigami.Units.gridUnit * 29
+                readonly property bool cliOnly:
+                    row.modelData.type === 'inference' ||
                     row.modelData.type === 'antigravity' ||
                     row.modelData.type === 'antigravity-3p'
 
@@ -177,33 +188,38 @@ KCM.SimpleKCM {
                             m => m.id === row.modelData.type);
                         return idx < 0 ? 0 : idx;
                     }
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 8.5
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * (row.compact ? 7 : 8.5)
                     onActivated: {
-                        // Structural change: persist, then reassign so the
-                        // credential placeholder follows the new type.
-                        page.setEntryField(row.index, "type",
-                                           page.providerMeta[typeBox.currentIndex].id);
-                        page.entries = page.entries.slice();
+                        const selected = page.providerMeta[currentIndex]?.id;
+                        if (!selected || selected === row.modelData.type)
+                            return;
+                        // Never carry credentials across provider changes.
+                        const list = page.entries.slice();
+                        list[row.index] = page.providerRow(selected, {label: row.modelData.label});
+                        page.replaceEntries(list);
                     }
                 }
                 QQC2.TextField {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 6
-                    placeholderText: "Label (optional)"
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * (row.compact ? 3 : row.hasAllowance ? 4.5 : 6)
+                    placeholderText: row.hasAllowance ? "Label" : "Label (optional)"
                     Accessible.name: "Provider label"
                     text: row.modelData.label
                     onTextEdited: page.setEntryField(row.index, "label", text)
                 }
                 QQC2.TextField {
                     Layout.fillWidth: true
-                    visible: !row.antigravityCli
+                    visible: !row.cliOnly
                     echoMode: TextInput.Password
                     Accessible.name: "Provider token or API key"
                     placeholderText: row.meta.cliLogin
                         ? "optional - uses " + row.meta.cliLogin + " login"
                         : {
                             'zai': "coding-plan token",
+                            'near': "Cloud Platform access token",
+                            'inference-pass': "Inference.net plan key",
+                            'deepseek': "DeepSeek API key",
                             'ollama': "Ollama API key",
-                            'opencode-go': "OpenCode API key (sk-…)",
+                            'opencode-go': "OpenCode Go API key",
                             'minimax': "MiniMax API key",
                             'vercel': "Vercel AI Gateway API key",
                             'synthetic': "Synthetic API key (syn_…)",
@@ -213,8 +229,37 @@ KCM.SimpleKCM {
                 }
                 QQC2.Label {
                     Layout.fillWidth: true
-                    visible: row.antigravityCli
-                    text: "Sign in with agy"
+                    elide: Text.ElideRight
+                    visible: row.cliOnly
+                    text: row.modelData.type === "inference" ? "Run inf auth login" : "Sign in with agy"
+                }
+                QQC2.TextField {
+                    visible: row.modelData.type === "near"
+                    Layout.fillWidth: true
+                    placeholderText: "Organization UUID"
+                    Accessible.name: "NEAR AI organization UUID"
+                    text: row.modelData.org ?? ""
+                    onTextEdited: page.setEntryField(row.index, "org", text)
+                }
+                QQC2.Label {
+                    visible: row.hasAllowance
+                    text: row.modelData.type === "deepseek" ? "Allowance"
+                        : row.width >= Kirigami.Units.gridUnit * 36 ? "Allowance $" : "$"
+                }
+                QQC2.TextField {
+                    visible: row.hasAllowance
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * (row.compact ? 3 : 4)
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 3
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: row.modelData.type === "deepseek"
+                        ? "Allowance in account currency" : "Allowance in USD"
+                    Accessible.name: "Allowance"
+                    placeholderText: "Required"
+                    text: String(row.modelData.target ?? "")
+                    validator: RegularExpressionValidator { regularExpression: /[0-9]+([.][0-9]{0,2})?/ }
+                    onTextEdited: page.setEntryField(row.index, "target",
+                        Number(text) > 0 ? Number(text) : Providers.CREDIT_DEFAULTS[row.modelData.type])
+                    onEditingFinished: text = String(row.modelData.target ?? "")
                 }
                 QQC2.ToolButton {
                     icon.name: "go-up"

@@ -96,8 +96,8 @@ PlasmaExtras.Representation {
                         }
                         PlasmaComponents3.Label {
                             Layout.fillWidth: true
-                            visible: !!section.usage.error
-                            text: "⚠ " + (section.usage.error ?? "")
+                            visible: !!section.usage.error || !!section.usage.summary
+                            text: section.usage.error ? "⚠ " + section.usage.error : (section.usage.summary ?? "")
                             textFormat: Text.PlainText
                             color: Kirigami.Theme.disabledTextColor
                             wrapMode: Text.WordWrap

@@ -10,14 +10,13 @@ import {resolveOrder, byId, normalizeId} from './src/providers/base.js';
 import {request} from './src/http.js';
 import * as secrets from './src/secrets.js';
 
-function readAntigravityQuota() {
+function readCliOutput(args) {
     return new Promise((resolve, reject) => {
         const launcher = new Gio.SubprocessLauncher({
             flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
         });
         launcher.set_cwd(GLib.get_home_dir());
-        const process = launcher.spawnv(['timeout', '20s', 'agy', '-p', '/usage',
-            '--output-format', 'json', '--log-file', '/dev/null', '--print-timeout', '15s']);
+        const process = launcher.spawnv(['timeout', '20s', ...args]);
         process.communicate_utf8_async(null, null, (child, result) => {
             try {
                 const [, stdout] = child.communicate_utf8_finish(result);
@@ -31,7 +30,7 @@ function readAntigravityQuota() {
 
 // The plan name (Google AI Pro / Ultra / Free) is only present in the CLI's
 // verbose loadCodeAssist log, not in /usage's JSON. Probe it rarely: a plan
-// change is not something that needs a 5-minute poll.
+// change does not need a separate probe on every refresh.
 const AGY_PLAN_TTL_MS = 60 * 60 * 1000;
 const AGY_PLAN_RETRY_MS = 30 * 60 * 1000;
 let _agyPlan = null;
@@ -121,6 +120,7 @@ export default class WickExtension extends Extension {
         this._usages = new Map();   // id -> Usage
         this._lastUpdated = null;
         this._refreshing = false;
+        this._refreshPending = false;
         this._signalIds = [];
 
         this._indicator = new Indicator();
@@ -144,6 +144,8 @@ export default class WickExtension extends Extension {
                 this._refresh();
             }),
             this._settings.connect('changed::refresh-interval-seconds', () => this._armTimeout()),
+            ...['ollama-target', 'deepseek-target', 'near-target', 'near-org', 'inference-target'].map(key =>
+                this._settings.connect('changed::' + key, () => this._refresh())),
             // Credential saved/cleared in prefs: refresh immediately.
             this._settings.connect('changed::credentials-version', () => this._refresh()),
         );
@@ -192,6 +194,9 @@ export default class WickExtension extends Extension {
                 claude: secrets.lookup('claude'),
                 zai: secrets.lookup('zai'),
                 ollama: secrets.lookup('ollama'),
+                near: secrets.lookup('near'),
+                'inference-pass': secrets.lookup('inference-pass'),
+                deepseek: secrets.lookup('deepseek'),
                 'opencode-go': secrets.lookup('opencode-go'),
                 x: secrets.lookup('x') ?? secrets.lookup('supergrok'),
                 'meta-muse': secrets.lookup('meta-muse'),
@@ -201,11 +206,18 @@ export default class WickExtension extends Extension {
                 synthetic: secrets.lookup('synthetic'),
             },
             settings: {
+                ollamaTarget: this._settings.get_double('ollama-target'),
+                nearTarget: this._settings.get_double('near-target'),
+                nearOrg: this._settings.get_string('near-org'),
+                inferenceTarget: this._settings.get_double('inference-target'),
+                deepseekTarget: this._settings.get_double('deepseek-target'),
                 zaiHost: this._settings.get_string('zai-host'),
             },
             request,
             readFile: path => Promise.resolve(readFileSync(path)),
-            readAntigravityQuota,
+            readInferenceBalance: () => readCliOutput(['inf', '--json', 'team', 'credit-balance']),
+            readAntigravityQuota: () => readCliOutput(['agy', '-p', '/usage',
+                '--output-format', 'json', '--log-file', '/dev/null', '--print-timeout', '15s']),
             readAntigravityPlan,
             cache: {},
             persist: persistFile,
@@ -217,8 +229,13 @@ export default class WickExtension extends Extension {
     }
 
     _refresh() {
-        if (this._refreshing || !this._indicator)
+        const indicator = this._indicator;
+        if (!indicator)
             return;
+        if (this._refreshing) {
+            this._refreshPending = true;
+            return;
+        }
         this._refreshing = true;
         const ctx = this._ctx();
         const ids = this._activeOrder();
@@ -236,7 +253,7 @@ export default class WickExtension extends Extension {
             return p.fetch(ctx);
         })).then(results => {
             // Extension may have been disabled while requests were in flight.
-            if (!this._indicator)
+            if (indicator !== this._indicator || this._refreshPending)
                 return;
             this._usages = new Map();
             ids.forEach((id, i) => {
@@ -247,8 +264,15 @@ export default class WickExtension extends Extension {
         }).catch(e => {
             console.error(`wick: refresh failed: ${e}`);
         }).finally(() => {
+            if (indicator !== this._indicator)
+                return;
             this._refreshing = false;
-            this._render();
+            if (this._refreshPending) {
+                this._refreshPending = false;
+                this._refresh();
+            } else {
+                this._render();
+            }
         });
     }
 

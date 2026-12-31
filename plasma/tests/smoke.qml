@@ -23,10 +23,9 @@ TestCase {
         const order = Providers.resolveOrder(["minimax", "bogus-id", "xiaomi-mimo", "deepseek"]);
         verify(order.includes("minimax"));
         verify(!order.includes("bogus-id"));
-        // Removed providers are dropped: MiMo's cookie flow, DeepSeek's balance row.
         verify(!order.includes("xiaomi-mimo"));
-        verify(!order.includes("deepseek"));
-        compare(order.length, 13);
+        verify(order.includes("deepseek"));
+        compare(order.length, 17);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
         verify(Providers.KNOWN_IDS.includes("devin"));
@@ -36,9 +35,9 @@ TestCase {
         verify(Providers.KNOWN_IDS.includes("synthetic"));
         verify(Providers.KNOWN_IDS.includes("claude"));
         verify(!Providers.KNOWN_IDS.includes("xiaomi-mimo"));
-        verify(!Providers.KNOWN_IDS.includes("deepseek"));
+        verify(Providers.KNOWN_IDS.includes("deepseek"));
         // Legacy id: stored 'supergrok' rows resolve as SpaceXSI.
-        compare(Providers.resolveOrder(["supergrok"]).length, 13);
+        compare(Providers.resolveOrder(["supergrok"]).length, 17);
         verify(Providers.resolveOrder(["supergrok"]).includes("x"));
         compare(Providers.byId("supergrok").id, "x");
     }
@@ -57,6 +56,18 @@ TestCase {
         verify(e.windows.current === null);
     }
 
+    function test_tooltipLine() {
+        const model = Core.wickProvidersCore().model;
+        const daily = model.usage({id: 'devin', name: 'Devin', plan: 'Pro',
+            current: model.window(null, null, 12, null, 'Daily quota')});
+        daily.entryLabel = 'Work';
+        compare(Providers.tooltipLine(daily), 'Devin (Work) · Pro — Day 12%');
+        const error = model.errorUsage({name: 'Ollama', message: 'Unavailable — more details'});
+        compare(Providers.tooltipLine(error), 'Ollama — ⚠ Unavailable');
+        error.error = 'x'.repeat(80) + ' — details';
+        compare(Providers.tooltipLine(error), 'Ollama — ⚠ ' + 'x'.repeat(57) + '…');
+    }
+
     function test_parsers() {
         const T = Core.wickProvidersCore().testables;
         // Meta Muse: Meta floors used_percent at 99, so a 99 reads as full.
@@ -66,7 +77,7 @@ TestCase {
         // OpenCode: old dashboard cookie is rejected with guidance
         verify((function() {
             try { T.normalizeOpencodeKey("Fe26.2**junk"); return false; }
-            catch (e) { return String(e).includes("sk-"); }
+            catch (e) { return String(e).includes("OpenCode Go API key"); }
         })());
 
         // MiniMax: real token_plan/remains payload (per-model rows; percents
@@ -384,6 +395,151 @@ TestCase {
         compare(persisted['https://auth.x.ai::test'].refresh_token, 'rotated-refresh');
     }
 
+    function fetchUsageFixture(id, settings, response, expectedUrl) {
+        const secrets = {};
+        secrets[id] = 'test';
+        const requests = [];
+        let result = null;
+        Core.wickProvidersCore().byId(id).fetch({
+            secrets: secrets, settings: settings,
+            request: opts => {
+                requests.push(opts);
+                return Promise.resolve({status: 200, text: JSON.stringify(response)});
+            },
+        }).then(r => { result = r; });
+        tryVerify(() => result !== null, 10000);
+        if (expectedUrl) {
+            compare(requests.length, 1);
+            compare(requests[0].method, 'GET');
+            compare(requests[0].url, expectedUrl);
+            compare(requests[0].headers.Authorization, 'Bearer test');
+        } else {
+            compare(requests.length, 0);
+        }
+        return result;
+    }
+
+    function test_opencodeGoUsage() {
+        const result = fetchUsageFixture('opencode-go', {}, {usage: {
+            rolling: {status: 'ok', percent: 30, resetsAt: '2026-12-01T15:00:00Z'},
+            weekly: {status: 'rate-limited', percent: 100, resetsAt: '2026-12-07T00:00:00Z'},
+            monthly: {status: 'ok', percent: 50, resetsAt: '2027-01-01T00:00:00Z'},
+        }}, 'https://opencode.ai/inference/go/v1/usage');
+        compare(result.error, null);
+        compare(result.windows.current.percent, 30);
+        compare(result.windows.weekly.percent, 100);
+        compare(result.windows.weekly.resetsAt, '2026-12-07T00:00:00Z');
+        compare(result.windows.monthly.percent, 50);
+    }
+
+    function test_nearBalance() {
+        const org = '00000000-1111-2222-3333-444444444444';
+        const settings = {nearOrg: org, nearTarget: 50};
+        const url = 'https://cloud-platform.near.ai/v1/organizations/' + org + '/usage/balance';
+        const result = fetchUsageFixture('near', settings, {remaining: 12500000000}, url);
+        compare(result.summary, '$12.50 left of $50.00');
+        compare(result.windows.current.percent, 75);
+        verify(!!fetchUsageFixture('near', settings, {remaining: null}, url).error);
+        verify(!!fetchUsageFixture('near', {nearTarget: 20}, {}).error);
+        compare(fetchUsageFixture('near', {nearOrg: org}, {remaining: 1e10}, url).windows.current.percent, 50);
+    }
+
+    function test_inference() {
+        const passUrl = 'https://api.inference.net/v1/usage';
+        const pass = fetchUsageFixture('inference-pass', {}, {
+            plan: {plan: 'pro'}, allowances: [
+                {window: 'week', used_percent: 42.5, resets_at: '2026-12-01T00:00:00Z'},
+                {window: 'month', used_percent: 0},
+            ],
+        }, passUrl);
+        compare(pass.windows.weekly.percent, 42.5);
+        compare(pass.windows.weekly.resetsAt, '2026-12-01T00:00:00Z');
+        compare(pass.windows.monthly.percent, 0);
+        verify(!!fetchUsageFixture('inference-pass', {}, {allowances: []}, passUrl).error);
+    }
+
+    function test_inferenceBalance() {
+        function fetchBalance(output, target) {
+            let result = null;
+            Core.wickProvidersCore().byId('inference').fetch({
+                settings: {inferenceTarget: target},
+                readInferenceBalance: () => Promise.resolve(output),
+            }).then(r => { result = r; });
+            tryVerify(() => result !== null, 10000);
+            return result;
+        }
+        const wallet = fetchBalance('{"balanceUsd":"12.50"}', 50);
+        compare(wallet.source, 'cli');
+        compare(wallet.windows.current.percent, 75);
+        compare(wallet.summary, '$12.50 left of $50.00');
+        compare(fetchBalance('{"balanceNanocredits":"5000000000"}').windows.current.percent, 75);
+        compare(fetchBalance('{"data":{"balanceUsd":0}}').windows.current.percent, 100);
+        verify(!!fetchBalance('{"totalCostUsd":"5"}').error);
+        verify(!!fetchBalance('').error);
+    }
+
+    function test_deepseekBalance() {
+        function fetchBalance(value, target, currency) {
+            return fetchUsageFixture('deepseek', {deepseekTarget: target}, {
+                balance_infos: [{currency: currency ?? 'USD', total_balance: value}],
+            }, target < 0 ? null : 'https://api.deepseek.com/user/balance');
+        }
+        const result = fetchBalance('40.00', 100);
+        compare(result.error, null);
+        compare(result.windows.current.percent, 60);
+        compare(result.windows.current.resetsAt, null);
+        compare(result.summary, '$40.00 left of $100.00');
+        compare(fetchBalance('0', 20).windows.current.percent, 100);
+        compare(fetchBalance('25', 20, 'CNY').summary, '¥25.00 balance · ¥20.00 allowance');
+        compare(fetchBalance('-1', 20).summary, '-$1.00 balance · $20.00 allowance');
+        compare(fetchBalance('25', 20).windows.current.percent, 0);
+        compare(fetchBalance('10').windows.current.percent, 50);
+        compare(fetchBalance('10', 0).windows.current.percent, 50);
+        verify(!!fetchBalance('10', -1).error);
+        verify(!!fetchBalance('', 20).error);
+        verify(!!fetchBalance('10', 20, 'EUR').error);
+    }
+
+    function test_creditDefaults() {
+        compare(Providers.CREDIT_DEFAULTS.ollama, 60);
+        for (const id of ['deepseek', 'near', 'inference'])
+            compare(Providers.CREDIT_DEFAULTS[id], 20);
+        compare(Object.keys(Providers.CREDIT_DEFAULTS).length, 4);
+    }
+
+    function test_ollamaBalance() {
+        function fetchBalance(data, target) {
+            return fetchUsageFixture('ollama', {ollamaTarget: target}, data,
+                'https://ollama.com/api/balance');
+        }
+        const data = {
+            included: {balance_usd: 35, allowance_usd: 100},
+            purchased: {balance_usd: 10},
+        };
+        const result = fetchBalance(data);
+        compare(result.error, null);
+        compare(result.summary, '$45.00 left of $60.00');
+        compare(Providers.tooltipLine(result), 'Ollama Cloud — $45.00 left of $60.00 · Used 25%');
+        compare(result.windows.current.percent, 25);
+        compare(result.windows.current.resetsAt, null);
+        compare(result.windows.monthly, null);
+        compare(fetchBalance(data, 300).windows.current.percent, 85);
+        compare(fetchBalance(data, '40').windows.current.percent, 0);
+        compare(fetchBalance({included: {balance_usd: 0}, purchased: {balance_usd: 0}})
+            .windows.current.percent, 100);
+        verify(!!fetchBalance({included: {balance_usd: 12}}).error);
+        verify(!!fetchBalance({totals: {usage_usd: 5}}).error);
+        const quota = fetchBalance({included: {
+            session: {remaining_percent: 75, resets_at: '2026-12-30T17:00:00Z'},
+            weekly: {remaining_percent: 0},
+        }, purchased: {balance_usd: 5}});
+        compare(quota.windows.current.percent, 25);
+        compare(quota.windows.current.resetsAt, '2026-12-30T17:00:00Z');
+        compare(quota.windows.weekly.percent, 100);
+        compare(quota.summary, '$5.00 purchased');
+        compare(Providers.tooltipLine(quota), 'Ollama Cloud — $5.00 purchased · 5h 25% · Wk 100%');
+    }
+
     function test_syntheticQuota() {
         let result = null;
         const requests = [];
@@ -692,6 +848,17 @@ TestCase {
         verify(persisted.claudeAiOauth.expiresAt > Date.now());
     }
 
+    function test_emptyUsageStaysVisible() {
+        let result = null;
+        Core.wickProvidersCore().byId('zai').fetch({
+            secrets: {zai: 'test'},
+            request: () => Promise.resolve({status: 200, text: '{"limits":[]}'}),
+        }).then(r => { result = r; });
+        tryVerify(() => result !== null, 10000);
+        compare(result.id, 'zai');
+        compare(result.error, 'No usage data returned');
+    }
+
     function test_allProvidersErrorPath() {
         fetchResults = null;
         fetchError = null;
@@ -702,7 +869,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 13);
+        compare(fetchResults.length, 17);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");

@@ -41,6 +41,7 @@ PlasmoidItem {
     property var fullModel: []     // [Usage] — popup rows, active order
     property var usages: []        // latest fetch results
     property var lastUpdated: null
+    property int refreshGeneration: 0
 
     // ~/.codex, ~/.grok, ~/.config/muse and ~/.gemini live here.
     readonly property string home: {
@@ -120,6 +121,9 @@ PlasmoidItem {
                 return;
             }
             if (key === "providerEntries") {
+                // Same-provider accounts can swap positions, invalidating even matching IDs.
+                root.usages = [];
+                root.lastUpdated = null;
                 root.render();
                 root.refresh();
             }
@@ -127,7 +131,7 @@ PlasmoidItem {
     }
 
     // /usage has no plan label; the CLI's verbose loadCodeAssist log does.
-    // Probe it hourly (and retry failures after 5 minutes), not every refresh.
+    // Probe it hourly (and retry failures after 30 minutes), not every refresh.
     function antigravityPlanFromLog(log) {
         const text = String(log ?? "");
         const paid = /"paidTier"\s*:\s*\{[\s\S]*?"name"\s*:\s*"([^"]+)"/.exec(text);
@@ -174,6 +178,8 @@ PlasmoidItem {
             home: root.home,
             secrets: {},
             readFile: root.readFile,
+            readInferenceBalance: () => root.runCommand(
+                "sh -c 'cd \"$HOME\" && exec timeout 20s inf --json team credit-balance 2>/dev/null'"),
             readAntigravityQuota: () => root.runCommand(
                 "sh -c 'cd \"$HOME\" && exec timeout 20s agy -p /usage --output-format json --log-file /dev/null --print-timeout 15s 2>/dev/null'"),
             readAntigravityPlan: root.readAntigravityPlan,
@@ -182,9 +188,7 @@ PlasmoidItem {
         };
     }
 
-    // The configured entries, in panel order. Each config string is a JSON
-    // object {type, token, label}; unknown types (e.g. after a provider is
-    // dropped) and malformed rows are skipped.
+    // Read saved rows in panel order, skipping malformed or retired providers.
     function activeEntries() {
         const entries = [];
         for (const s of (Plasmoid.configuration.providerEntries ?? [])) {
@@ -192,7 +196,7 @@ PlasmoidItem {
             try { o = JSON.parse(s); } catch (e) {}
             if (o && typeof o.type === "string" && Providers.byId(o.type))
                 entries.push({type: o.type, token: String(o.token ?? ""),
-                              label: String(o.label ?? "")});
+                              label: String(o.label ?? ""), target: o.target, org: o.org});
         }
         return entries;
     }
@@ -221,6 +225,7 @@ PlasmoidItem {
     }
 
     function refresh() {
+        const generation = ++root.refreshGeneration;
         const entries = root.activeEntries();
         // Nothing configured: show empty state, no network work.
         if (entries.length === 0) {
@@ -238,8 +243,12 @@ PlasmoidItem {
             const secrets = Object.assign({}, ctx.secrets);
             if (entry.token)
                 secrets[entry.type] = entry.token;
-            return p.fetch(Object.assign({}, ctx, {secrets: secrets}));
+            const settings = {nearOrg: entry.org};
+            settings[entry.type + "Target"] = entry.target;
+            return p.fetch(Object.assign({}, ctx, {secrets: secrets, settings: settings}));
         })).then(results => {
+            if (generation !== root.refreshGeneration)
+                return;
             root.usages = results;
             root.lastUpdated = new Date();
             // One concise line per refresh — the journal is the only debug
@@ -298,39 +307,10 @@ PlasmoidItem {
         });
     }
 
-    // Panel-hover tooltip: one compact line per entry (slot-based window
-    // shorts; the popup has the full labels) plus a short error note, so the
-    // whole list stays inside the tooltip's height cap — long error text used
-    // to push the trailing providers out of view. The entry label (set in
-    // settings) comes first after the name, so duplicate provider rows
-    // (two subscriptions) stay tellable apart.
     readonly property string tooltipText: {
-        const shorts = {current: "5h", weekly: "Wk", monthly: "Mo"};
-        const lines = [];
-        for (const u of root.fullModel) {
-            const head = u.name
-                + (u.entryLabel ? " (" + u.entryLabel + ")" : "")
-                + (u.plan ? " · " + u.plan : "");
-            if (u.error) {
-                let msg = String(u.error);
-                const dash = msg.indexOf(" — ");
-                if (dash > 0)
-                    msg = msg.slice(0, dash);
-                else if (msg.length > 60)
-                    msg = msg.slice(0, 57) + "…";
-                lines.push(head + " — ⚠ " + msg);
-                continue;
-            }
-            const parts = [];
-            for (const key of ['current', 'weekly', 'monthly']) {
-                const w = u.windows[key];
-                if (!w)
-                    continue;
-                parts.push(shorts[key] + " " + (w.percent != null ? Math.round(w.percent) + "%" : "—"));
-            }
-            if (parts.length)
-                lines.push(head + " — " + parts.join(" · "));
-        }
+        const lines = root.fullModel.map(Providers.tooltipLine);
+        if (lines.length === 0 && root.activeEntries().length)
+            return "Refreshing usage…";
         if (lines.length === 0)
             return "Not configured — click to open Wick settings and add a provider.";
         if (root.lastUpdated)

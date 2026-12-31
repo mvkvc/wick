@@ -35,6 +35,11 @@ function byId(id) {
 
 // Declaration order = default order for new installs and for the settings list.
 var KNOWN_IDS = core.KNOWN_IDS;
+var CREDIT_DEFAULTS = core.creditDefaults;
+
+function tooltipLine(usage) {
+    return core.tooltipLine(usage);
+}
 
 function resolveOrder(settingValue) {
     return core.resolveOrder(settingValue);

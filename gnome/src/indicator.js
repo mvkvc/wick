@@ -157,6 +157,8 @@ class WickIndicator extends PanelMenu.Button {
     _addProviderSection(u) {
         const title = `${u.name}${u.plan ? ` · ${u.plan}` : ''}  (${u.source})`;
         this.menu.addMenuItem(new MenuItem(title, {heading: true}));
+        if (u.summary)
+            this.menu.addMenuItem(new MenuItem(u.summary));
         if (u.error) {
             this.menu.addMenuItem(new MenuItem(`⚠ ${u.error}`, {dim: true}));
             return;

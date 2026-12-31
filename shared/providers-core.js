@@ -1,5 +1,5 @@
 // Wick shared provider core — the single implementation of every provider's
-// endpoints, response parsing and credential handling. Both frontends load
+// endpoints, response parsing and credential handling. All frontends load
 // this exact file: plasma/ imports it from QML (.import), gnome/ wraps it as
 // an ES module at packaging time (one `export default` line appended). It is
 // deliberately written in the dialect both JS engines accept: no import/
@@ -14,6 +14,7 @@
 //         {method, url, headers, body, contentType}
 //           -> Promise<{status, text}>     // (libsoup in gnome, XHR in plasma)
 //     readFile(path) -> Promise<string>,   // '' when the file is missing
+//     readInferenceBalance?() -> Promise<string>, // inf --json team credit-balance
 //     readAntigravityQuota?() -> Promise<string>, // agy /usage JSON
 //     readAntigravityPlan?() -> Promise<string>,  // Google AI Pro/Ultra/Free
 //     cache,                               // per-refresh memo (Antigravity rows share one agy read)
@@ -45,6 +46,7 @@ function wickProvidersCore() {
             color: o.color,
             source: o.source,
             plan: o.plan === undefined ? null : o.plan,
+            summary: o.summary ?? null,
             windows: {
                 current: o.current === undefined ? null : o.current,
                 weekly: o.weekly === undefined ? null : o.weekly,
@@ -64,6 +66,29 @@ function wickProvidersCore() {
             windows: {current: null, weekly: null, monthly: null},
             error: o.message,
         };
+    }
+
+    // Plasma and Cinnamon share a compact, single-line tooltip per account.
+    // Keep errors short so a long message cannot hide the following accounts.
+    function tooltipLine(u) {
+        var head = u.name + (u.entryLabel ? ' (' + u.entryLabel + ')' : '')
+            + (u.plan ? ' · ' + u.plan : '') + ' — ';
+        if (u.error) {
+            var message = String(u.error).split(' — ')[0].replace(/\s+/g, ' ');
+            return head + '⚠ ' + (message.length > 60 ? message.slice(0, 57) + '…' : message);
+        }
+        var parts = u.summary ? [u.summary] : [];
+        var labels = {current: '5h', weekly: 'Wk', monthly: 'Mo'};
+        if (u.windows.current?.label === 'Allowance used')
+            labels.current = 'Used';
+        else if (u.windows.current?.label === 'Daily quota')
+            labels.current = 'Day';
+        ['current', 'weekly', 'monthly'].forEach(function(key) {
+            var w = u.windows[key];
+            if (w)
+                parts.push(labels[key] + ' ' + (w.percent != null ? Math.round(w.percent) + '%' : '—'));
+        });
+        return head + parts.join(' · ');
     }
 
     // --- HTTP helpers on ctx.request ------------------------------------------
@@ -871,82 +896,181 @@ function wickProvidersCore() {
         });
     }
 
-    // --- Ollama Cloud --------------------------------------------------------------------
-    // Usage via the official /api/usage JSON endpoint. Auth is an API key (Bearer
-    // token) from ollama.com/settings/keys. The response gives session (5h) and
-    // weekly usage as fractions (0.034 = 3.4%).
-    //
-    // Verified response shape:
-    //   { limits: { session: { usage: 0.034, models: [...] },
-    //               weekly: { usage: 0.13,  models: [...] } } }
+    // --- Credit balances and allowances --------------------------------------------------
+    var creditDefaults = {ollama: 60, deepseek: 20, near: 20, inference: 20};
 
+    // Older configurations omit the allowance or store zero.
+    function creditTarget(id, value) {
+        if (value == null || value === '' || Number(value) === 0)
+            return creditDefaults[id];
+        var amount = Number(value);
+        if (!Number.isFinite(amount) || amount < 0.01)
+            throw new Error('Set a positive allowance in Wick settings');
+        return amount;
+    }
+
+    // A balance is a snapshot, not a spending history. Use the same bar
+    // direction as native quotas and keep the actual balance in the summary.
+    function creditUsage(meta, target, remaining, currency) {
+        var symbol = currency === 'USD' ? '$' : '¥';
+        var used = Math.max(0, target - remaining);
+        var pct = Math.min(100, used / target * 100);
+        var summary = symbol + remaining.toFixed(2) + ' left of ' + symbol + target.toFixed(2);
+        if (remaining < 0 || remaining > target)
+            summary = (remaining < 0 ? '-' : '') + symbol + Math.abs(remaining).toFixed(2)
+                + ' balance · ' + symbol + target.toFixed(2) + ' allowance';
+        return usage({
+            id: meta.id, name: meta.name, color: meta.color, source: meta.source,
+            summary: summary,
+            current: window(used, target, pct, null, 'Allowance used', currency),
+        });
+    }
+
+    var DEEPSEEK_META = {id: 'deepseek', name: 'DeepSeek', color: '#4d6bfe', source: 'api'};
+
+    function deepseekFetch(ctx) {
+        var key = ctx.secrets.deepseek;
+        if (!key)
+            throw new Error('Add a DeepSeek API key in Wick settings');
+        var target = creditTarget('deepseek', ctx.settings?.deepseekTarget);
+        return getJson(ctx, 'https://api.deepseek.com/user/balance',
+            {Authorization: 'Bearer ' + key}).then(function(data) {
+            var balances = data?.balance_infos;
+            if (!Array.isArray(balances) || balances.length !== 1)
+                throw new Error('Expected one DeepSeek account currency');
+            var info = balances[0];
+            var value = info?.total_balance;
+            if (!['USD', 'CNY'].includes(info?.currency) ||
+                typeof value !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value)))
+                throw new Error('Invalid DeepSeek balance or currency');
+            return creditUsage(DEEPSEEK_META, target, Number(value), info.currency);
+        });
+    }
+
+    var NEAR_META = {id: 'near', name: 'NEAR AI Cloud', color: '#2ac99c', source: 'api'};
+
+    function nearFetch(ctx) {
+        var token = ctx.secrets.near;
+        if (!token || /^(sk-|rt_)/.test(token))
+            throw new Error('Add a NEAR AI Cloud Platform access token');
+        var org = String(ctx.settings?.nearOrg ?? '').trim();
+        if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(org))
+            throw new Error('Set the NEAR AI organization UUID');
+        var target = creditTarget('near', ctx.settings?.nearTarget);
+        return getJson(ctx, 'https://cloud-platform.near.ai/v1/organizations/' + org + '/usage/balance',
+            {Authorization: 'Bearer ' + token}).then(function(data) {
+            if (!Number.isSafeInteger(data?.remaining))
+                throw new Error('No finite NEAR AI credit balance returned');
+            return creditUsage(NEAR_META, target, data.remaining / 1e9, 'USD');
+        });
+    }
+
+    // The active team wallet is separate from Inference Pass plan quotas.
+    var PASS_META = {id: 'inference-pass', name: 'Inference.net Pass', color: '#7859ff', source: 'api'};
+    var INFERENCE_META = {id: 'inference', name: 'Inference.net', color: '#7859ff', source: 'cli'};
+
+    function inferencePassFetch(ctx) {
+        var key = ctx.secrets['inference-pass'];
+        if (!key)
+            throw new Error('Add an Inference.net plan key');
+        return getJson(ctx, 'https://api.inference.net/v1/usage',
+            {Authorization: 'Bearer ' + key}).then(function(data) {
+            var result = usage(Object.assign({}, PASS_META, {plan: data?.plan?.plan}));
+            if (Array.isArray(data?.allowances)) {
+                data.allowances.forEach(function(a) {
+                    if (!['week', 'month'].includes(a?.window) || !Number.isFinite(a.used_percent))
+                        return;
+                    var weekly = a.window === 'week';
+                    result.windows[weekly ? 'weekly' : 'monthly'] =
+                        window(null, null, a.used_percent, a.resets_at, weekly ? 'Weekly' : 'Monthly');
+                });
+            }
+            if (!result.windows.weekly && !result.windows.monthly)
+                throw new Error('No Inference Pass allowance returned');
+            return result;
+        });
+    }
+
+    // The CLI does not document a stable JSON schema. Accept explicit
+    // currency fields only and never interpret a missing field as zero.
+    function inferenceBalanceUsd(output) {
+        var raw;
+        try { raw = JSON.parse(output); } catch (e) {
+            throw new Error('Run inf auth login and check inf --json team credit-balance');
+        }
+        var data = raw?.data ?? raw;
+        var usd = data?.balanceUsd ?? data?.creditBalanceUsd ?? data?.spendableBalanceUsd ??
+            data?.availableBalanceUsd ?? data?.balance_usd;
+        var nano = data?.balanceNanocredits ?? data?.creditBalanceNanocredits ??
+            data?.spendableBalanceNanocredits ?? data?.availableBalanceNanocredits;
+        if (usd == null && nano == null && data?.currency === 'USD')
+            usd = data.balance;
+        var value = usd ?? nano;
+        if (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value))
+            value = Number(value);
+        if (!Number.isFinite(value))
+            throw new Error('Unrecognized Inference.net credit balance');
+        return usd == null ? value / 1e9 : value;
+    }
+
+    function inferenceFetch(ctx) {
+        if (!ctx.readInferenceBalance)
+            throw new Error('Install the inf CLI and run inf auth login');
+        var target = creditTarget('inference', ctx.settings?.inferenceTarget);
+        return ctx.readInferenceBalance().then(function(output) {
+            return creditUsage(INFERENCE_META, target, inferenceBalanceUsd(output), 'USD');
+        });
+    }
+
+    // https://docs.ollama.com/api/balance
     var OLLAMA_META = {id: 'ollama', name: 'Ollama Cloud', color: '#f0b429', source: 'api'};
-    var OLLAMA_URL = 'https://ollama.com/api/usage';
 
-    function fracToPercent(frac) {
-        if (frac == null)
+    function ollamaWindow(quota, label) {
+        if (!quota)
             return null;
-        return Math.round(frac * 100);
+        var remaining = quota.remaining_percent;
+        if (!Number.isFinite(remaining) || remaining < 0 || remaining > 100)
+            throw new Error('Invalid Ollama remaining percentage');
+        return window(null, null, 100 - remaining, quota.resets_at, label);
     }
 
     function ollamaFetch(ctx) {
         var key = ctx.secrets.ollama;
         if (!key)
-            return Promise.reject(new Error(
-                'No Ollama API key: paste your key from ollama.com/settings/keys in Wick settings.'));
-
-        var headers = {Authorization: 'Bearer ' + key};
-        return Promise.all([
-            getJson(ctx, OLLAMA_URL, headers),
-            postJson(ctx, 'https://ollama.com/api/me', '{}', headers).catch(function() { return null; }),
-        ]).then(function(responses) {
-            var data = responses[0];
-            var tier = responses[1]?.Plan ?? responses[1]?.plan;
-            var limits = data?.limits ?? {};
-            var session = limits.session;
-            var weekly = limits.weekly;
-
-            return usage({
-                id: OLLAMA_META.id,
-                name: OLLAMA_META.name,
-                color: OLLAMA_META.color,
-                source: OLLAMA_META.source,
-                plan: typeof tier === 'string' && tier ? tier[0].toUpperCase() + tier.slice(1) : null,
-                current: session
-                    ? window(null, null, fracToPercent(session.usage), null, 'Session (5h)')
-                    : null,
-                weekly: weekly
-                    ? window(null, null, fracToPercent(weekly.usage), null, 'Weekly')
-                    : null,
+            throw new Error('Add an Ollama API key from ollama.com/settings/keys');
+        return getJson(ctx, 'https://ollama.com/api/balance', {Authorization: 'Bearer ' + key})
+            .then(function(data) {
+                var included = data?.included;
+                var purchased = data?.purchased?.balance_usd;
+                if (included?.session || included?.weekly) {
+                    return usage(Object.assign({}, OLLAMA_META, {
+                        current: ollamaWindow(included.session, 'Session (5h)'),
+                        weekly: ollamaWindow(included.weekly, 'Weekly'),
+                        summary: Number.isFinite(purchased) && purchased > 0
+                            ? '$' + purchased.toFixed(2) + ' purchased' : null,
+                    }));
+                }
+                if (!Number.isFinite(included?.balance_usd) || !Number.isFinite(purchased))
+                    throw new Error('Incomplete Ollama credit balance');
+                var target = creditTarget('ollama', ctx.settings?.ollamaTarget);
+                return creditUsage(OLLAMA_META, target, included.balance_usd + purchased, 'USD');
             });
-        });
     }
 
     // --- OpenCode Go ------------------------------------------------------------------------
-    // Usage via the zen gateway's usage endpoint (undocumented, first-party). Auth is
-    // the opencode-go API key — the same `sk-...` key the opencode CLI stores in
-    // ~/.local/share/opencode/auth.json and the console shows on the workspace Keys page.
-    //
-    // Real response shape (verified 2026-09-20):
-    //   { usage: {
-    //       rolling: { status: 'ok',           percent: 0,   resetsAt: '2026-09-20T17:43:16.861Z' },
-    //       weekly:  { status: 'ok',           percent: 0,   resetsAt: '2026-09-21T00:00:00.000Z' },
-    //       monthly: { status: 'rate-limited', percent: 100, resetsAt: '2026-09-23T20:16:15.000Z' } } }
-
+    // https://opencode.ai/docs/console/go/#usage
     var OPENCODE_META = {id: 'opencode-go', name: 'OpenCode', color: '#7c3aed', source: 'api'};
-    var OPENCODE_URL = 'https://opencode.ai/zen/go/v1/usage';
+    var OPENCODE_URL = 'https://opencode.ai/inference/go/v1/usage';
 
     function normalizeOpencodeKey(value) {
         var key = String(value ?? '').trim();
         if (!key)
-            throw new Error('No OpenCode API key: paste your opencode-go key (sk-...) in Wick settings.');
+            throw new Error('Paste an OpenCode Go API key in Wick settings.');
         if (key.toLowerCase().indexOf('bearer ') === 0)
             key = key.slice('bearer '.length).trim();
         if (key.indexOf('Fe26.2**') === 0 || /^auth=/i.test(key))
             throw new Error(
-                'That looks like the old dashboard cookie, which stopped working when OpenCode ' +
-                'moved login to auth.opencode.ai. Paste the opencode-go API key (sk-...) instead — ' +
-                'run `opencode auth login`, or copy it from the console workspace Keys page.');
+                'That looks like a dashboard cookie. Paste an OpenCode Go API key instead.');
         return key;
     }
 
@@ -1853,7 +1977,12 @@ function wickProvidersCore() {
             id: meta.id, name: meta.name, color: meta.color, source: meta.source,
             fetch: function(ctx) {
                 try {
-                    return fetch(ctx).catch(onError);
+                    return fetch(ctx).then(function(result) {
+                        var w = result.windows;
+                        if (!result.error && !result.summary && !w.current && !w.weekly && !w.monthly)
+                            throw new Error('No usage data returned');
+                        return result;
+                    }).catch(onError);
                 } catch (e) {
                     return Promise.resolve(onError(e));
                 }
@@ -1867,6 +1996,10 @@ function wickProvidersCore() {
         guarded(X_META, grokFetch),
         guarded(ZAI_META, zaiFetch),
         guarded(OLLAMA_META, ollamaFetch),
+        guarded(DEEPSEEK_META, deepseekFetch),
+        guarded(NEAR_META, nearFetch),
+        guarded(PASS_META, inferencePassFetch),
+        guarded(INFERENCE_META, inferenceFetch),
         guarded(OPENCODE_META, opencodeFetch),
         guarded(MUSE_META, museFetch),
         guarded(MINIMAX_META, minimaxFetch),
@@ -1914,6 +2047,8 @@ function wickProvidersCore() {
     }
 
     return {
+        creditDefaults: creditDefaults,
+        tooltipLine: tooltipLine,
         model: {window: window, usage: usage, errorUsage: errorUsage},
         all: all,
         byId: byId,

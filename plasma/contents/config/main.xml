@@ -28,7 +28,7 @@
 
     <!-- Refresh interval (seconds) -->
     <entry name="refreshInterval" type="Int">
-      <default>300</default>
+      <default>900</default>
     </entry>
 
     <!-- Legacy per-provider credentials (see providerOrder note) — read once

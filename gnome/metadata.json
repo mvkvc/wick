@@ -1,7 +1,7 @@
 {
     "uuid": "wick@cloudloom.ai",
     "name": "Wick",
-    "description": "Tracks coding-agent subscription token usage in the top panel, one bar per provider with each quota's own window.",
+    "description": "Shows coding-agent quotas and API credit balances in the panel, one bar per provider.",
     "shell-version": ["45", "46", "47", "48"],
     "url": "https://github.com/mvkvc/wick",
     "settings-schema": "org.gnome.shell.extensions.wick",

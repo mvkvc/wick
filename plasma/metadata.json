@@ -4,7 +4,7 @@
         "Id": "org.cloudloom.wick",
         "Name": "Wick",
         "Category": "System Information",
-        "Description": "Tracks coding-agent subscription token usage in the panel, one bar per provider with each quota's own window.",
+        "Description": "Shows coding-agent quotas and API credit balances in the panel, one bar per provider.",
         "Version": "0.2.0",
         "Website": "https://github.com/mvkvc/wick",
         "Icon": "view-statistics",

@@ -14,16 +14,14 @@ const BAR_WIDTH = 8;
 const BAR_HEIGHT = 18;
 const WINDOW_KEYS = ['current', 'weekly', 'monthly'];
 const WINDOW_FALLBACK = {current: '5h', weekly: 'Weekly', monthly: 'Monthly'};
-const WINDOW_SHORT = {current: '5h', weekly: 'Wk', monthly: 'Mo'};
 
-function readAntigravityQuota() {
+function readCliOutput(args) {
     return new Promise((resolve, reject) => {
         const launcher = new Gio.SubprocessLauncher({
             flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
         });
         launcher.set_cwd(GLib.get_home_dir());
-        const process = launcher.spawnv(['timeout', '20s', 'agy', '-p', '/usage',
-            '--output-format', 'json', '--log-file', '/dev/null', '--print-timeout', '15s']);
+        const process = launcher.spawnv(['timeout', '20s', ...args]);
         process.communicate_utf8_async(null, null, (child, result) => {
             try {
                 const [, stdout] = child.communicate_utf8_finish(result);
@@ -36,7 +34,7 @@ function readAntigravityQuota() {
 }
 
 // /usage has no plan label; the CLI's verbose loadCodeAssist log does. The
-// plan rarely changes, so probe it hourly and retry failures after 5 minutes.
+// plan rarely changes, so probe it hourly and retry failures after 30 minutes.
 const AGY_PLAN_TTL_MS = 60 * 60 * 1000;
 const AGY_PLAN_RETRY_MS = 30 * 60 * 1000;
 let agyPlan = null;
@@ -160,7 +158,7 @@ var WickApplet = class WickApplet extends Applet.Applet {
         this._lastUpdated = null;
         this._hasBars = false;
         this._timerId = 0;
-        this.refreshInterval = 300;
+        this.refreshInterval = 900;
         this.zaiHost = 'https://api.z.ai';
         this.providerEntries = [];
 
@@ -181,6 +179,11 @@ var WickApplet = class WickApplet extends Applet.Applet {
         this.settings = new Settings.AppletSettings(this, metadata.uuid, instanceId);
         this.settings.bind('refresh-interval-seconds', 'refreshInterval', () => this._armTimer());
         this.settings.bind('zai-host', 'zaiHost', () => this._refresh());
+        this.settings.bind('ollama-target', 'ollamaTarget', () => this._refresh());
+        this.settings.bind('near-org', 'nearOrg', () => this._refresh());
+        this.settings.bind('near-target', 'nearTarget', () => this._refresh());
+        this.settings.bind('inference-target', 'inferenceTarget', () => this._refresh());
+        this.settings.bind('deepseek-target', 'deepseekTarget', () => this._refresh());
         this.settings.bind('provider-entries', 'providerEntries', () => this._refresh());
 
         this._armTimer();
@@ -203,7 +206,7 @@ var WickApplet = class WickApplet extends Applet.Applet {
 
     _armTimer() {
         this._clearTimer();
-        const secs = Number(this.refreshInterval) || 300;
+        const secs = Number(this.refreshInterval) || 900;
         this._timerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, secs, () => {
             this._refresh();
             return GLib.SOURCE_CONTINUE;
@@ -244,10 +247,14 @@ var WickApplet = class WickApplet extends Applet.Applet {
         const home = GLib.get_home_dir();
         const ctx = {
             home: home,
-            settings: {zaiHost: this.zaiHost},
+            settings: {zaiHost: this.zaiHost, ollamaTarget: this.ollamaTarget,
+                nearOrg: this.nearOrg, nearTarget: this.nearTarget, inferenceTarget: this.inferenceTarget,
+                deepseekTarget: this.deepseekTarget},
             request: this._request,
             readFile: path => Promise.resolve(readFileSync(path)),
-            readAntigravityQuota,
+            readInferenceBalance: () => readCliOutput(['inf', '--json', 'team', 'credit-balance']),
+            readAntigravityQuota: () => readCliOutput(['agy', '-p', '/usage',
+                '--output-format', 'json', '--log-file', '/dev/null', '--print-timeout', '15s']),
             readAntigravityPlan,
             cache: {},
             persist: persistFile,
@@ -355,6 +362,8 @@ var WickApplet = class WickApplet extends Applet.Applet {
             title += ' · ' + usage.plan;
         title += '  (' + usage.source + ')';
         this._addItem(title, {heading: true});
+        if (usage.summary)
+            this._addItem(usage.summary);
         if (usage.error) {
             this._addItem('⚠ ' + usage.error, {dim: true, wrap: true});
             return;
@@ -393,35 +402,7 @@ var WickApplet = class WickApplet extends Applet.Applet {
     _tooltip(aligned) {
         if (aligned.length === 0)
             return 'Not configured — click to open Wick settings and add a provider.';
-        const lines = [];
-        for (let i = 0; i < aligned.length; i++) {
-            const u = aligned[i];
-            let head = u.name;
-            if (u.entryLabel)
-                head += ' (' + u.entryLabel + ')';
-            if (u.plan)
-                head += ' · ' + u.plan;
-            if (u.error) {
-                let msg = String(u.error);
-                const dash = msg.indexOf(' — ');
-                if (dash > 0)
-                    msg = msg.slice(0, dash);
-                else if (msg.length > 60)
-                    msg = msg.slice(0, 57) + '…';
-                lines.push(head + ' — ⚠ ' + msg);
-                continue;
-            }
-            const parts = [];
-            for (let k = 0; k < WINDOW_KEYS.length; k++) {
-                const key = WINDOW_KEYS[k];
-                const w = u.windows[key];
-                if (!w)
-                    continue;
-                parts.push(WINDOW_SHORT[key] + ' ' + (w.percent != null ? Math.round(w.percent) + '%' : '—'));
-            }
-            if (parts.length)
-                lines.push(head + ' — ' + parts.join(' · '));
-        }
+        const lines = aligned.map(this._core.tooltipLine);
         if (this._lastUpdated)
             lines.push('Updated ' + this._lastUpdated.toLocaleTimeString());
         return lines.join('\n');

@@ -1,5 +1,5 @@
 {
-  description = "Wick — coding-agent token usage panel applets (GNOME Shell, KDE Plasma, Cinnamon)";
+  description = "Wick — coding-agent quota and API credit panel applets (GNOME Shell, KDE Plasma, Cinnamon)";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -51,7 +51,7 @@
           };
 
           meta = {
-            description = "Wick KDE Plasma 6 widget for tracking coding-agent subscription token usage";
+            description = "Wick KDE Plasma 6 widget for tracking coding-agent quotas and API credit balances";
             homepage = plasmaMeta.KPlugin.Website;
             platforms = pkgs.lib.platforms.linux;
           };
@@ -110,7 +110,7 @@
           };
 
           meta = {
-            description = "Wick GNOME Shell extension for tracking coding-agent subscription token usage";
+            description = "Wick GNOME Shell extension for tracking coding-agent quotas and API credit balances";
             homepage = gnomeMeta.url;
             platforms = pkgs.lib.platforms.linux;
           };
@@ -153,7 +153,7 @@
           };
 
           meta = {
-            description = "Wick Cinnamon applet for tracking coding-agent subscription token usage";
+            description = "Wick Cinnamon applet for tracking coding-agent quotas and API credit balances";
             homepage = "https://github.com/mvkvc/wick";
             platforms = pkgs.lib.platforms.linux;
           };
