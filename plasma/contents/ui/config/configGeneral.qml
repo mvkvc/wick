@@ -161,7 +161,7 @@ KCM.SimpleKCM {
 
                 readonly property var meta: page.metaById(row.modelData.type)
                 readonly property bool hasAllowance: !!Providers.CREDIT_DEFAULTS[row.modelData.type]
-                readonly property bool compact: hasAllowance && width < Kirigami.Units.gridUnit * 29
+                readonly property bool compact: width < Kirigami.Units.gridUnit * 29
                 readonly property bool cliOnly:
                     row.modelData.type === 'inference' ||
                     row.modelData.type === 'antigravity' ||
@@ -198,8 +198,8 @@ KCM.SimpleKCM {
                     }
                 }
                 QQC2.TextField {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * (row.compact ? 3 : row.hasAllowance ? 4.5 : 6)
-                    placeholderText: row.hasAllowance ? "Label" : "Label (optional)"
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * (row.compact ? 4.5 : 6)
+                    placeholderText: "Label (optional)"
                     Accessible.name: "Provider label"
                     text: row.modelData.label
                     onTextEdited: page.setEntryField(row.index, "label", text)
