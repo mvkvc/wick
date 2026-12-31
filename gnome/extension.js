@@ -144,7 +144,7 @@ export default class WickExtension extends Extension {
                 this._refresh();
             }),
             this._settings.connect('changed::refresh-interval-seconds', () => this._armTimeout()),
-            ...['ollama-target', 'deepseek-target', 'near-target', 'near-org', 'inference-target'].map(key =>
+            ...['ollama-target', 'deepseek-target', 'inference-target'].map(key =>
                 this._settings.connect('changed::' + key, () => this._refresh())),
             // Credential saved/cleared in prefs: refresh immediately.
             this._settings.connect('changed::credentials-version', () => this._refresh()),
@@ -194,7 +194,6 @@ export default class WickExtension extends Extension {
                 claude: secrets.lookup('claude'),
                 zai: secrets.lookup('zai'),
                 ollama: secrets.lookup('ollama'),
-                near: secrets.lookup('near'),
                 'inference-pass': secrets.lookup('inference-pass'),
                 deepseek: secrets.lookup('deepseek'),
                 'opencode-go': secrets.lookup('opencode-go'),
@@ -207,8 +206,6 @@ export default class WickExtension extends Extension {
             },
             settings: {
                 ollamaTarget: this._settings.get_double('ollama-target'),
-                nearTarget: this._settings.get_double('near-target'),
-                nearOrg: this._settings.get_string('near-org'),
                 inferenceTarget: this._settings.get_double('inference-target'),
                 deepseekTarget: this._settings.get_double('deepseek-target'),
                 zaiHost: this._settings.get_string('zai-host'),

@@ -20,12 +20,14 @@ TestCase {
     // ---------- synchronous helpers ----------
 
     function test_resolveOrder() {
-        const order = Providers.resolveOrder(["minimax", "bogus-id", "xiaomi-mimo", "deepseek"]);
+        const order = Providers.resolveOrder(["minimax", "near", "bogus-id", "xiaomi-mimo", "deepseek"]);
         verify(order.includes("minimax"));
         verify(!order.includes("bogus-id"));
+        verify(!order.includes("near"));
+        compare(Providers.byId("near"), null);
         verify(!order.includes("xiaomi-mimo"));
         verify(order.includes("deepseek"));
-        compare(order.length, 17);
+        compare(order.length, 16);
         compare(Providers.resolveOrder([]).join(","), Providers.KNOWN_IDS.join(","));
         verify(Providers.KNOWN_IDS.includes("minimax"));
         verify(Providers.KNOWN_IDS.includes("devin"));
@@ -37,7 +39,7 @@ TestCase {
         verify(!Providers.KNOWN_IDS.includes("xiaomi-mimo"));
         verify(Providers.KNOWN_IDS.includes("deepseek"));
         // Legacy id: stored 'supergrok' rows resolve as SpaceXSI.
-        compare(Providers.resolveOrder(["supergrok"]).length, 17);
+        compare(Providers.resolveOrder(["supergrok"]).length, 16);
         verify(Providers.resolveOrder(["supergrok"]).includes("x"));
         compare(Providers.byId("supergrok").id, "x");
     }
@@ -432,18 +434,6 @@ TestCase {
         compare(result.windows.monthly.percent, 50);
     }
 
-    function test_nearBalance() {
-        const org = '00000000-1111-2222-3333-444444444444';
-        const settings = {nearOrg: org, nearTarget: 50};
-        const url = 'https://cloud-platform.near.ai/v1/organizations/' + org + '/usage/balance';
-        const result = fetchUsageFixture('near', settings, {remaining: 12500000000}, url);
-        compare(result.summary, '$12.50 left of $50.00');
-        compare(result.windows.current.percent, 75);
-        verify(!!fetchUsageFixture('near', settings, {remaining: null}, url).error);
-        verify(!!fetchUsageFixture('near', {nearTarget: 20}, {}).error);
-        compare(fetchUsageFixture('near', {nearOrg: org}, {remaining: 1e10}, url).windows.current.percent, 50);
-    }
-
     function test_inference() {
         const passUrl = 'https://api.inference.net/v1/usage';
         const pass = fetchUsageFixture('inference-pass', {}, {
@@ -502,9 +492,9 @@ TestCase {
 
     function test_creditDefaults() {
         compare(Providers.CREDIT_DEFAULTS.ollama, 60);
-        for (const id of ['deepseek', 'near', 'inference'])
+        for (const id of ['deepseek', 'inference'])
             compare(Providers.CREDIT_DEFAULTS[id], 20);
-        compare(Object.keys(Providers.CREDIT_DEFAULTS).length, 4);
+        compare(Object.keys(Providers.CREDIT_DEFAULTS).length, 3);
     }
 
     function test_ollamaBalance() {
@@ -869,7 +859,7 @@ TestCase {
         });
         tryVerify(() => fetchResults !== null || fetchError !== null, 10000);
         verify(fetchError === null, "Promise.all rejected: " + fetchError);
-        compare(fetchResults.length, 17);
+        compare(fetchResults.length, 16);
         for (let i = 0; i < fetchResults.length; i++) {
             const u = fetchResults[i];
             verify(u && u.id, "result " + i + " is not a Usage object");

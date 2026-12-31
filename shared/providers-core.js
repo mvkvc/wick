@@ -897,7 +897,7 @@ function wickProvidersCore() {
     }
 
     // --- Credit balances and allowances --------------------------------------------------
-    var creditDefaults = {ollama: 60, deepseek: 20, near: 20, inference: 20};
+    var creditDefaults = {ollama: 60, deepseek: 20, inference: 20};
 
     // Older configurations omit the allowance or store zero.
     function creditTarget(id, value) {
@@ -944,24 +944,6 @@ function wickProvidersCore() {
                 typeof value !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value)))
                 throw new Error('Invalid DeepSeek balance or currency');
             return creditUsage(DEEPSEEK_META, target, Number(value), info.currency);
-        });
-    }
-
-    var NEAR_META = {id: 'near', name: 'NEAR AI Cloud', color: '#2ac99c', source: 'api'};
-
-    function nearFetch(ctx) {
-        var token = ctx.secrets.near;
-        if (!token || /^(sk-|rt_)/.test(token))
-            throw new Error('Add a NEAR AI Cloud Platform access token');
-        var org = String(ctx.settings?.nearOrg ?? '').trim();
-        if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(org))
-            throw new Error('Set the NEAR AI organization UUID');
-        var target = creditTarget('near', ctx.settings?.nearTarget);
-        return getJson(ctx, 'https://cloud-platform.near.ai/v1/organizations/' + org + '/usage/balance',
-            {Authorization: 'Bearer ' + token}).then(function(data) {
-            if (!Number.isSafeInteger(data?.remaining))
-                throw new Error('No finite NEAR AI credit balance returned');
-            return creditUsage(NEAR_META, target, data.remaining / 1e9, 'USD');
         });
     }
 
@@ -1997,7 +1979,6 @@ function wickProvidersCore() {
         guarded(ZAI_META, zaiFetch),
         guarded(OLLAMA_META, ollamaFetch),
         guarded(DEEPSEEK_META, deepseekFetch),
-        guarded(NEAR_META, nearFetch),
         guarded(PASS_META, inferencePassFetch),
         guarded(INFERENCE_META, inferenceFetch),
         guarded(OPENCODE_META, opencodeFetch),

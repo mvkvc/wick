@@ -19,8 +19,6 @@ const PROVIDERS = [
      hint: 'Run `grok login` so Wick can reuse ~/.grok/auth.json, or paste an access token.'},
     {id: 'zai', name: 'Z.ai', secret: 'zai',
      hint: 'Paste your Z.ai coding-plan token (sent as-is, no "Bearer" prefix).'},
-    {id: 'near', name: 'NEAR AI Cloud', secret: 'near',
-     hint: 'Use a Cloud Platform access token and the organization UUID.'},
     {id: 'inference', name: 'Inference.net',
      hint: 'Run inf auth login. Wick reads the active team’s balance.'},
     {id: 'inference-pass', name: 'Inference.net Pass', secret: 'inference-pass',
@@ -151,7 +149,7 @@ export default class WickPrefs extends ExtensionPreferences {
         const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6, margin_top: 6, margin_bottom: 6, margin_start: 12, margin_end: 12});
         row.add_row(box);
 
-        if (['ollama', 'deepseek', 'near', 'inference'].includes(p.id)) {
+        if (['ollama', 'deepseek', 'inference'].includes(p.id)) {
             const key = p.id + '-target';
             const target = Adw.SpinRow.new_with_range(0.01, 100000000, 0.01);
             target.digits = 2;
@@ -160,18 +158,13 @@ export default class WickPrefs extends ExtensionPreferences {
             target.connect('notify::value', () => settings.set_double(key, target.value));
             row.add_row(target);
         }
-        if (p.id === 'near') {
-            const org = new Adw.EntryRow({title: 'Organization UUID', text: settings.get_string('near-org')});
-            org.connect('changed', () => settings.set_string('near-org', org.text.trim()));
-            row.add_row(org);
-        }
         if (p.id === 'inference') {
             box.append(new Gtk.Label({label: p.hint, wrap: true, xalign: 0}));
             return row;
         }
 
         const entry = new Gtk.PasswordEntry({
-            placeholder_text: p.id === 'near' ? 'Cloud Platform access token' : p.cliLogin ? `optional - uses ${p.cliLogin} login` : 'Paste token or API key…',
+            placeholder_text: p.cliLogin ? `optional - uses ${p.cliLogin} login` : 'Paste token or API key…',
             show_peek_icon: true,
         });
         const existing = secrets.lookup(p.secret);

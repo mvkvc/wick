@@ -11,7 +11,7 @@ Three frontends over one shared provider core:
 | [`cinnamon/`](cinnamon/) | Cinnamon applet (CJS, libsoup 3) — Cinnamon 6.0+ |
 | [`shared/`](shared/) | Shared provider core (`providers-core.js`), bundled into each frontend |
 
-All three frontends support **ChatGPT**, **Claude**, **SpaceXSI**, **Z.ai**, **Ollama Cloud**, **DeepSeek**, **NEAR AI Cloud**, **Inference.net**, **Inference.net Pass**, **OpenCode**, **Muse**, **MiniMax**, **Devin**, **Google Antigravity** (Gemini and 3P pools), **Synthetic**, and **Vercel Token Pass**, with per-provider ordering and a configurable refresh interval. Query and parsing logic lives once in `shared/providers-core.js`; each frontend only handles display, settings, HTTP transport (Qt XHR on Plasma, libsoup 3 on GNOME and Cinnamon), and local file/CLI access.
+All three frontends support **ChatGPT**, **Claude**, **SpaceXSI**, **Z.ai**, **Ollama Cloud**, **DeepSeek**, **Inference.net**, **Inference.net Pass**, **OpenCode**, **Muse**, **MiniMax**, **Devin**, **Google Antigravity** (Gemini and 3P pools), **Synthetic**, and **Vercel Token Pass**, with per-provider ordering and a configurable refresh interval. Query and parsing logic lives once in `shared/providers-core.js`; each frontend only handles display, settings, HTTP transport (Qt XHR on Plasma, libsoup 3 on GNOME and Cinnamon), and local file/CLI access.
 
 > [!NOTE]
 > Wick is an unofficial side project. Several providers (ChatGPT, Claude, SpaceXSI, Muse, Devin) rely on undocumented endpoints that may change without notice. A failed provider has no bar. Check the popup or the Plasma and Cinnamon tooltips for errors.
@@ -19,7 +19,7 @@ All three frontends support **ChatGPT**, **Claude**, **SpaceXSI**, **Z.ai**, **O
 ## Behavior
 
 - **Bars** show the current quota (usually 5 hours, daily for Devin), then fall back to weekly or monthly usage. A bar is green below 70% and yellow from 70%. If any quota reaches 100%, the bar fills and turns grey.
-- **Credit allowances** are editable. Ollama defaults to $60. DeepSeek, NEAR AI and Inference.net default to 20 in the account currency. Set the allowance to the balance you expect after a refill. A $40 balance against a $100 allowance shows 60% used. Bars stay within 0–100% even when a top-up takes the balance above the allowance. Wick reads the balance on each refresh and keeps no spending history.
+- **Credit allowances** are editable. Ollama defaults to $60. DeepSeek and Inference.net default to 20 in the account currency. Set the allowance to the balance you expect after a refill. A $40 balance against a $100 allowance shows 60% used. Bars stay within 0–100% even when a top-up takes the balance above the allowance. Wick reads the balance on each refresh and keeps no spending history.
 - **Settings** apply per row on Plasma and per provider on GNOME and Cinnamon. Providers with native percentages need no allowance. You can reorder providers in settings.
 - **Popup** shows balances, quotas, plan names when available and a manual refresh button. Plasma and Cinnamon also show provider-supplied reset times. When there are no bars, clicking opens settings.
 - **Refresh** defaults to 15 minutes. Choose 1, 5, 10, 15, 20, 30 or 60 minutes in settings.
@@ -43,9 +43,6 @@ Create an [Ollama API key](https://ollama.com/settings/keys) and paste it into s
 
 ### DeepSeek
 Paste a [DeepSeek API key](https://platform.deepseek.com/api_keys). Wick reads the [total available balance](https://api-docs.deepseek.com/api/get-user-balance/), including granted and purchased credits. Enter the allowance in the account currency (USD or CNY).
-
-### NEAR AI Cloud
-Enter a [Cloud Platform access token](https://docs.near.ai/cloud/guides/cloud-platform-management), organization UUID and USD allowance. The [organization balance](https://docs.near.ai/cloud-platform-reference/usage/get-an-organizations-balance) requires a session access token. Inference API keys cannot read it. Replace the token when it expires. Plasma and Cinnamon store credentials in plain text.
 
 ### Inference.net
 For the active team’s wallet, [install the Inference CLI](https://docs.inference.net/cli/overview), run `inf auth login` and ensure `inf` is on the desktop session’s PATH. Select **Inference.net** and leave the token empty. Wick runs [`inf --json team credit-balance`](https://docs.inference.net/cli/team) and compares the spendable balance with your USD allowance. The old billing key is no longer used. If Wick cannot identify the balance units, it reports an error.

@@ -180,8 +180,6 @@ var WickApplet = class WickApplet extends Applet.Applet {
         this.settings.bind('refresh-interval-seconds', 'refreshInterval', () => this._armTimer());
         this.settings.bind('zai-host', 'zaiHost', () => this._refresh());
         this.settings.bind('ollama-target', 'ollamaTarget', () => this._refresh());
-        this.settings.bind('near-org', 'nearOrg', () => this._refresh());
-        this.settings.bind('near-target', 'nearTarget', () => this._refresh());
         this.settings.bind('inference-target', 'inferenceTarget', () => this._refresh());
         this.settings.bind('deepseek-target', 'deepseekTarget', () => this._refresh());
         this.settings.bind('provider-entries', 'providerEntries', () => this._refresh());
@@ -248,7 +246,7 @@ var WickApplet = class WickApplet extends Applet.Applet {
         const ctx = {
             home: home,
             settings: {zaiHost: this.zaiHost, ollamaTarget: this.ollamaTarget,
-                nearOrg: this.nearOrg, nearTarget: this.nearTarget, inferenceTarget: this.inferenceTarget,
+                inferenceTarget: this.inferenceTarget,
                 deepseekTarget: this.deepseekTarget},
             request: this._request,
             readFile: path => Promise.resolve(readFileSync(path)),

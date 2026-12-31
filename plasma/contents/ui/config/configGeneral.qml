@@ -3,7 +3,7 @@
 // type from a dropdown, and the same type may be added more than once (two
 // subscriptions, each with its own credential).
 // Each row is stored as one JSON string in the providerEntries StringList:
-//   {type, token, label} plus target or org where applicable.
+//   {type, token, label} plus target where applicable.
 //
 // All cfg_* access is id-qualified (page.cfg_*) on purpose: inside function
 // bodies and Qt.callLater closures the bare identifiers are not reliably
@@ -47,8 +47,6 @@ KCM.SimpleKCM {
         const entry = {type: type, label: String(data.label ?? ""), token: String(data.token ?? "")};
         if (Providers.CREDIT_DEFAULTS[type])
             entry.target = Number(data.target) > 0 ? Number(data.target) : Providers.CREDIT_DEFAULTS[type];
-        if (type === "near")
-            entry.org = String(data.org ?? "");
         return entry;
     }
 
@@ -215,7 +213,6 @@ KCM.SimpleKCM {
                         ? "optional - uses " + row.meta.cliLogin + " login"
                         : {
                             'zai': "coding-plan token",
-                            'near': "Cloud Platform access token",
                             'inference-pass': "Inference.net plan key",
                             'deepseek': "DeepSeek API key",
                             'ollama': "Ollama API key",
@@ -232,14 +229,6 @@ KCM.SimpleKCM {
                     elide: Text.ElideRight
                     visible: row.cliOnly
                     text: row.modelData.type === "inference" ? "Run inf auth login" : "Sign in with agy"
-                }
-                QQC2.TextField {
-                    visible: row.modelData.type === "near"
-                    Layout.fillWidth: true
-                    placeholderText: "Organization UUID"
-                    Accessible.name: "NEAR AI organization UUID"
-                    text: row.modelData.org ?? ""
-                    onTextEdited: page.setEntryField(row.index, "org", text)
                 }
                 QQC2.Label {
                     visible: row.hasAllowance

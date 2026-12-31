@@ -12,7 +12,7 @@
 
     <!-- Ordered list of provider ids, top-to-bottom as shown in the panel -->
     <key name="provider-order" type="as">
-      <default>['openai-codex', 'claude', 'x', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'minimax', 'devin', 'antigravity', 'antigravity-3p', 'vercel', 'synthetic', 'deepseek', 'near', 'inference', 'inference-pass']</default>
+      <default>['openai-codex', 'claude', 'x', 'zai', 'ollama', 'opencode-go', 'meta-muse', 'minimax', 'devin', 'antigravity', 'antigravity-3p', 'vercel', 'synthetic', 'deepseek', 'inference', 'inference-pass']</default>
       <summary>Provider order</summary>
       <description>Order of providers in the bar (top to bottom). Drag to reorder in Preferences.</description>
     </key>
@@ -36,8 +36,6 @@
     </key>
 
     <key name="ollama-target" type="d"><range min="0.01" max="100000000"/><default>60.0</default></key>
-    <key name="near-target" type="d"><range min="0.01" max="100000000"/><default>20.0</default></key>
-    <key name="near-org" type="s"><default>''</default></key>
     <key name="inference-target" type="d"><range min="0.01" max="100000000"/><default>20.0</default></key>
     <key name="deepseek-target" type="d"><range min="0.01" max="100000000"/><default>20.0</default></key>
 

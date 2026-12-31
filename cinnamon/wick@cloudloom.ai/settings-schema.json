@@ -15,7 +15,7 @@
         "credits": {
             "type": "section",
             "title": "Credit allowances",
-            "keys": ["ollama-target", "deepseek-target", "near-org", "near-target", "inference-target"]
+            "keys": ["ollama-target", "deepseek-target", "inference-target"]
         },
         "providers": {
             "type": "section",
@@ -55,13 +55,6 @@
         "type": "spinbutton", "default": 60, "min": 0.01, "max": 100000000, "step": 0.01,
         "description": "Ollama allowance", "units": "USD"
     },
-    "near-org": {
-        "type": "entry", "default": "", "description": "NEAR AI organization UUID"
-    },
-    "near-target": {
-        "type": "spinbutton", "default": 20, "min": 0.01, "max": 100000000, "step": 0.01,
-        "description": "NEAR AI allowance", "units": "USD"
-    },
     "inference-target": {
         "type": "spinbutton", "default": 20, "min": 0.01, "max": 100000000, "step": 0.01,
         "description": "Inference.net team allowance", "units": "USD"
@@ -88,7 +81,6 @@
                     "Devin": "devin",
                     "Inference.net": "inference",
                     "Inference.net Pass": "inference-pass",
-                    "NEAR AI Cloud": "near",
                     "MiniMax": "minimax",
                     "Muse": "meta-muse",
                     "Ollama Cloud": "ollama",

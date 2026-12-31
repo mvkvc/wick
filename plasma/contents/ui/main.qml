@@ -196,7 +196,7 @@ PlasmoidItem {
             try { o = JSON.parse(s); } catch (e) {}
             if (o && typeof o.type === "string" && Providers.byId(o.type))
                 entries.push({type: o.type, token: String(o.token ?? ""),
-                              label: String(o.label ?? ""), target: o.target, org: o.org});
+                              label: String(o.label ?? ""), target: o.target});
         }
         return entries;
     }
@@ -243,7 +243,7 @@ PlasmoidItem {
             const secrets = Object.assign({}, ctx.secrets);
             if (entry.token)
                 secrets[entry.type] = entry.token;
-            const settings = {nearOrg: entry.org};
+            const settings = {};
             settings[entry.type + "Target"] = entry.target;
             return p.fetch(Object.assign({}, ctx, {secrets: secrets, settings: settings}));
         })).then(results => {
