@@ -230,15 +230,14 @@ KCM.SimpleKCM {
                     visible: row.cliOnly
                     text: row.modelData.type === "inference" ? "Run inf auth login" : "Sign in with agy"
                 }
-                QQC2.Label {
-                    visible: row.hasAllowance
-                    text: row.modelData.type === "deepseek" ? "Allowance"
-                        : row.width >= Kirigami.Units.gridUnit * 36 ? "Allowance $" : "$"
-                }
                 QQC2.TextField {
+                    id: allowanceField
+                    readonly property string prefix: row.modelData.type === "deepseek" ? "Allowance" : "$"
                     visible: row.hasAllowance
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * (row.compact ? 3 : 4)
-                    Layout.minimumWidth: Kirigami.Units.gridUnit * 3
+                    Layout.preferredWidth: Kirigami.Units.gridUnit
+                        * (row.compact ? 4.5 : row.modelData.type === "deepseek" ? 6 : 4.5)
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 4
+                    leftPadding: Kirigami.Units.smallSpacing * 2 + allowancePrefix.implicitWidth
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: row.modelData.type === "deepseek"
                         ? "Allowance in account currency" : "Allowance in USD"
@@ -249,6 +248,16 @@ KCM.SimpleKCM {
                     onTextEdited: page.setEntryField(row.index, "target",
                         Number(text) > 0 ? Number(text) : Providers.CREDIT_DEFAULTS[row.modelData.type])
                     onEditingFinished: text = String(row.modelData.target ?? "")
+
+                    QQC2.Label {
+                        id: allowancePrefix
+                        parent: allowanceField
+                        anchors.left: parent.left
+                        anchors.leftMargin: Kirigami.Units.smallSpacing
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: allowanceField.prefix
+                        color: Kirigami.Theme.disabledTextColor
+                    }
                 }
                 QQC2.ToolButton {
                     icon.name: "go-up"
